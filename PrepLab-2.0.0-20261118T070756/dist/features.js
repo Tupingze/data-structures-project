@@ -28,10 +28,17 @@ export function createFeatures(h) {
     if(profile.mode!=='ai')return {questions:seed};
     const result=await interviewRequest({action:'plan',profile,questions:seed},id);
     if(!Array.isArray(result.data?.questions)||!result.data.questions.length)throw Error('AI 未提供有效題目，請重試。');
-    return {questions:result.data.questions,meta:result.meta};
+    let questions=result.data.questions;
+    if(profile.requireCoding&&!questions.some(question=>question.kind==='coding')) {
+      const required=seed.find(question=>question.kind==='coding');
+      if(required)questions=[...questions.slice(0,-1),required];
+    }
+    return {questions,meta:result.meta};
   }
   function afterRender() {
     paintBadge(); const s=h.current();
+    if(location.hash==='#room'&&h.question()?.kind==='coding')
+      document.querySelectorAll('[data-action="run-code"],[data-action="test-code"]').forEach(button=>{button.disabled=!!s?.paused;});
     if(location.hash==='#setup') {
       const aside=$('.side-summary');
       if(aside&&!$('#practice-mode')) {
@@ -42,7 +49,7 @@ export function createFeatures(h) {
         aside.querySelectorAll('.detail-line b')[1].textContent='錄音回聽／GPT 即時語音';
       }
     }
-    if(location.hash==='#room'&&s?.mode==='ai') {
+    if(location.hash==='#room'&&s?.mode==='ai'&&h.question()?.kind!=='coding') {
       $('.interviewer small').textContent='GPT 面試 · 先思考，再說明';
       $('.session-disclaimer').textContent='GPT 回饋可能有誤，請核對依據。程式只做分析，不會編譯或執行。';
       const f=$('[data-action="followup"]');if(f)f.textContent='請 GPT 追問';

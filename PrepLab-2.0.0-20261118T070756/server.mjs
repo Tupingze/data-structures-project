@@ -26,7 +26,7 @@ const server=http.createServer(async(req,res)=>{try{
   const path=resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
   const relative=path.slice(root.length+1).replaceAll('\\','/');
   if(!path.startsWith(root+sep)||relative.split('/').some(s=>s.startsWith('.'))||relative.startsWith('server/')){res.writeHead(403);res.end('Forbidden');return;}
-  const data=await readFile(path);res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'});res.end(req.method==='HEAD'?undefined:data);
+  const data=await readFile(path);res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':relative.endsWith('.gz')?'public, max-age=31536000, immutable':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'});res.end(req.method==='HEAD'?undefined:data);
 }catch{res.writeHead(404);res.end('Not found');}});
 server.listen(port,host,()=>console.log(`Local: http://${host.includes(':')?'['+host+']':host}:${port}\nAI: ${process.env.OPENAI_API_KEY?'configured (not yet verified)':'not configured; demo available'}`));
 for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(()=>process.exit(0)));

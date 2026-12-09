@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createApiHandler} from '../server/api.mjs';
 
 const profile={role:'韌體工程師',resume:'我寫過 C++',count:1};
-const question={id:'q1',title:'邊界',category:'C++',level:'基礎',prompt:'如何測試？',code:'',followup:'舉例？',hint:'檢查邊界',checks:[]};
+const question={id:'q1',kind:'discussion',title:'邊界',category:'C++',level:'基礎',prompt:'如何測試？',code:'',starterCode:{python:'',c:'',cpp:''},followup:'舉例？',hint:'檢查邊界',checks:[],testCases:[],reasoningChecks:[]};
 const body={action:'followup',requestId:'request-1',profile,question,answer:{text:'我會測試空陣列'}};
 const responseData=data=>new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(data)}]}],usage:{input_tokens:20,output_tokens:10,total_tokens:30}}));
 const request=(data=body,headers={},url='http://127.0.0.1:4173/api/interview')=>new Request(url,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(data)});

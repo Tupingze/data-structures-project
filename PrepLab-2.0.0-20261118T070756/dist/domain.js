@@ -7,13 +7,17 @@ export const DEFAULT_PROFILE = {
   role: '系統軟體／韌體工程師',
   difficulty: '基礎',
   count: 3,
+  requireCoding: false,
   resume: '',
   jd: '以聯發科公開系統軟體職缺為情境參考：C／C++ 程式設計、作業系統、多執行緒、平台驗證與問題分析。以下題目由本專案設計，並非聯發科真實題庫或內部評分標準。',
 };
 
+import { CODING_CHALLENGES, ADVANCED_CODING_CHALLENGES } from './coding.js';
+
 export const DEFAULT_QUESTIONS = [
   {
     id: 'project-story',
+    kind: 'discussion',
     title: '把專案經驗說清楚',
     category: '專案經驗',
     level: '基礎',
@@ -29,6 +33,7 @@ export const DEFAULT_QUESTIONS = [
   },
   {
     id: 'array-boundary',
+    kind: 'code-review',
     title: '找出陣列邊界問題',
     category: 'C++ 基礎',
     level: '基礎',
@@ -44,6 +49,7 @@ export const DEFAULT_QUESTIONS = [
   },
   {
     id: 'pointer-lifetime',
+    kind: 'code-review',
     title: '指標指向的資料還在嗎',
     category: '記憶體管理',
     level: '進階',
@@ -59,6 +65,7 @@ export const DEFAULT_QUESTIONS = [
   },
   {
     id: 'system-buffer',
+    kind: 'discussion',
     title: '資料來不及處理時怎麼辦',
     category: '系統思考',
     level: '進階',
@@ -74,6 +81,7 @@ export const DEFAULT_QUESTIONS = [
   },
   {
     id: 'duplicate-search',
+    kind: 'code-review',
     title: '資料量變大後的效能',
     category: '問題分析',
     level: '進階',
@@ -87,7 +95,207 @@ export const DEFAULT_QUESTIONS = [
       { label: '量測與取捨', keywords: ['量測', '測試', '記憶體', '空間', '取捨', '資料量'] },
     ],
   },
+  ...CODING_CHALLENGES,
 ];
+
+// Original practice prompts shaped by public software interview preparation
+// topics and published systems/firmware role requirements. They are not
+// copied from or represented as actual company interview questions.
+const DISCUSSION_QUESTION_CANDIDATES = [
+  {
+    id: 'algo-complexity-choice', kind: 'discussion', title: '如何比較兩種解法', category: '演算法與複雜度', level: '基礎',
+    prompt: '同一個問題可以用排序後掃描，或用雜湊表處理。你會如何比較時間複雜度、額外空間與實際使用情境？', code: '',
+    followup: '如果資料量很小，或記憶體非常有限，你的選擇會改變嗎？', hint: '先說明輸入規模與限制，再比較漸進複雜度、常數成本及空間用量。',
+    checks: [{label:'時間成本',keywords:['時間複雜度','o(n)','o(n log n)','排序']},{label:'空間取捨',keywords:['空間','記憶體','雜湊']},{label:'依條件選擇',keywords:['資料量','限制','取捨']}],
+  },
+  {
+    id: 'hash-collision-tradeoff', kind: 'discussion', title: '雜湊表碰撞與效能', category: '資料結構', level: '進階',
+    prompt: '雜湊表平均查找很快，但不同鍵可能落在同一個位置。請說明碰撞如何處理，以及什麼情況會讓效能退化。', code: '',
+    followup: '若輸入由外部使用者控制，你會如何降低大量碰撞造成的風險？', hint: '可以談鏈結串列或開放定址、負載因子、雜湊函式與最壞情況。',
+    checks: [{label:'碰撞處理',keywords:['鏈結','開放定址','碰撞']},{label:'複雜度退化',keywords:['最壞','o(n)','負載因子']},{label:'風險緩解',keywords:['雜湊函式','限制','輸入']}],
+  },
+  {
+    id: 'stack-heap-lifetime', kind: 'discussion', title: '堆疊、堆積與物件生命週期', category: 'C／C++ 與記憶體', level: '基礎',
+    prompt: '在 C 或 C++ 程式中，區域變數、動態配置資料與全域資料的生命週期有何不同？函式回傳指標或參考時要注意什麼？', code: '',
+    followup: 'C++ 中你會用哪些方式避免資源忘記釋放或指標懸空？', hint: '從作用域、配置與釋放責任、物件生命週期說明，並舉安全介面設計的例子。',
+    checks: [{label:'生命週期',keywords:['作用域','生命週期','區域變數']},{label:'所有權與釋放',keywords:['所有權','釋放','RAII','智能指標']},{label:'懸空風險',keywords:['懸空','失效','dangling']}],
+  },
+  {
+    id: 'memory-leak-debug', kind: 'discussion', title: '程式長時間執行後記憶體上升', category: '除錯與效能', level: '進階',
+    prompt: '一個 C++ 背景服務運作數小時後，記憶體使用量持續增加。你會如何判斷是記憶體洩漏、快取成長，還是正常波動？', code: '',
+    followup: '如果問題只在正式設備出現，而且無法直接連接除錯器，你會收集哪些證據？', hint: '先重現與量測，再用記憶體快照、配置追蹤、資源計數和負載測試縮小範圍。',
+    checks: [{label:'建立基準與重現',keywords:['重現','基準','量測']},{label:'記憶體分析工具',keywords:['快照','heap','配置追蹤','洩漏檢查']},{label:'正式環境證據',keywords:['日誌','指標','設備','負載']}],
+  },
+  {
+    id: 'process-thread-difference', kind: 'discussion', title: '程式與執行緒的差異', category: '作業系統', level: '基礎',
+    prompt: '請比較程式與執行緒在位址空間、資源共享與切換成本上的差異。什麼情況下你會選擇多執行緒？', code: '',
+    followup: '多執行緒共用資料會增加哪些問題？', hint: '說明程式隔離、執行緒共享記憶體、建立與切換成本，再連結到工作需求。',
+    checks: [{label:'位址空間',keywords:['位址空間','記憶體','隔離']},{label:'資源共享',keywords:['共享','共用','資源']},{label:'使用情境',keywords:['平行','併發','切換成本']}],
+  },
+  {
+    id: 'race-condition', kind: 'discussion', title: '如何找出競爭條件', category: '作業系統與並行', level: '進階',
+    prompt: '兩個執行緒會同時更新一個計數器，測試時偶爾少算。你會如何解釋原因、重現問題並修正？', code: '',
+    followup: '若改用互斥鎖，哪些地方還需要留意以免造成新的效能或正確性問題？', hint: '說明讀取與寫入交錯、臨界區、同步方式，以及高併發和鎖範圍的測試。',
+    checks: [{label:'非原子操作',keywords:['競爭條件','race','讀取','寫入']},{label:'同步工具',keywords:['互斥鎖','mutex','原子']},{label:'鎖的代價',keywords:['死鎖','效能','臨界區']}],
+  },
+  {
+    id: 'deadlock-investigation', kind: 'discussion', title: '兩把鎖造成的死結', category: '作業系統與並行', level: '進階',
+    prompt: '執行緒 A 先取得鎖 1 再等鎖 2，執行緒 B 先取得鎖 2 再等鎖 1。請說明為何可能卡住，並提出兩種預防或處理方式。', code: '',
+    followup: '你會如何在測試或正式環境中確認確實發生死結？', hint: '可以描述互斥、持有並等待、不可搶占、循環等待等條件，並討論鎖順序或逾時。',
+    checks: [{label:'循環等待',keywords:['循環等待','鎖順序']},{label:'預防作法',keywords:['固定順序','逾時','一次取得','try_lock']},{label:'診斷證據',keywords:['堆疊','thread dump','追蹤','死結']}],
+  },
+  {
+    id: 'volatile-atomic', kind: 'discussion', title: 'volatile 與原子操作', category: 'C／C++ 與並行', level: '進階',
+    prompt: '在 C／C++ 中，volatile 能否保證多執行緒的計數器不遺失更新？請說明它與 atomic 的用途差異，並提到硬體暫存器的情境。', code: '',
+    followup: '若兩個 atomic 變數需要維持一致關係，單獨使用 atomic 是否足夠？', hint: '區分編譯器可觀察性、原子性與同步順序；硬體 I/O 通常還需遵守平台定義。',
+    checks: [{label:'volatile 不等同同步',keywords:['不保證原子','不是原子','volatile']},{label:'atomic 用途',keywords:['atomic','原子性','同步']},{label:'硬體情境',keywords:['暫存器','記憶體映射','MMIO']}],
+  },
+  {
+    id: 'interrupt-handler', kind: 'discussion', title: '中斷處理函式應該做多少事', category: '韌體與嵌入式', level: '進階',
+    prompt: '裝置中斷發生時，處理函式需要讀取狀態並通知其他工作。哪些工作適合留在中斷上下文，哪些工作應延後處理？', code: '',
+    followup: '如果中斷頻率突然變高，系統可能出現什麼症狀？你會如何調查？', hint: '考慮中斷延遲、不可阻塞限制、快速確認硬體狀態，以及工作佇列或 deferred work。',
+    checks: [{label:'快速且短小',keywords:['短','快速','延遲']},{label:'不可阻塞限制',keywords:['不可阻塞','sleep','鎖']},{label:'延後處理',keywords:['工作佇列','tasklet','deferred','排程']}],
+  },
+  {
+    id: 'peripheral-bus-choice', kind: 'discussion', title: '選擇 UART、I²C 或 SPI', category: '韌體與嵌入式', level: '基礎',
+    prompt: '要連接感測器與主控晶片時，你會如何在 UART、I²C、SPI 之間選擇？請比較連線方式、裝置數量、速度與系統需求。', code: '',
+    followup: '若通訊偶爾失敗，你會先檢查哪些訊號或設定？', hint: '不要只背速度；也考慮線數、主從拓樸、位址、時鐘、距離和除錯工具。',
+    checks: [{label:'比較介面特性',keywords:['線數','速度','主從','位址']},{label:'依需求取捨',keywords:['需求','裝置數量','功耗','距離']},{label:'故障檢查',keywords:['邏輯分析儀','示波器','時序','波特率']}],
+  },
+  {
+    id: 'priority-inversion', kind: 'discussion', title: '即時系統的優先權反轉', category: 'RTOS 與韌體', level: '進階',
+    prompt: 'RTOS 中低優先權工作持有鎖，高優先權工作等待該鎖，而中優先權工作持續執行。請解釋可能的問題與改善方向。', code: '',
+    followup: '你會如何驗證修正後仍符合任務的截止時間？', hint: '說明優先權反轉，再談優先權繼承或上限協定與最壞執行時間量測。',
+    checks: [{label:'說明優先權反轉',keywords:['優先權反轉','高優先權','低優先權']},{label:'同步策略',keywords:['優先權繼承','優先權上限','mutex']},{label:'截止時間驗證',keywords:['截止時間','最壞執行時間','量測']}],
+  },
+  {
+    id: 'driver-hang-debug', kind: 'discussion', title: 'Linux 驅動載入後系統卡住', category: 'Linux 與驅動程式', level: '進階',
+    prompt: '新增 Linux 裝置驅動後，設備偶爾在開機階段卡住。你會如何切分問題範圍並安排除錯步驟？', code: '',
+    followup: '如果只在特定硬體版本發生，你會再比對哪些資訊？', hint: '從可重現性、核心日誌、啟動階段、資源與中斷設定、硬體差異逐步排查。',
+    checks: [{label:'取得核心證據',keywords:['dmesg','核心日誌','stack trace','堆疊']},{label:'縮小觸發條件',keywords:['重現','二分','版本','啟動階段']},{label:'檢查硬體與資源',keywords:['中斷','時鐘','電源','資源']}],
+  },
+  {
+    id: 'tcp-udp-choice', kind: 'discussion', title: '即時資料該用 TCP 還是 UDP', category: '網路', level: '基礎',
+    prompt: '裝置要週期性回報感測資料，其中部分資料遲到就失去用途。你會如何選擇 TCP 或 UDP，並補足可靠性需求？', code: '',
+    followup: '如果改走 TCP，連線中斷或重送造成延遲時會如何處理？', hint: '從可靠、有序傳輸、延遲、遺失可否接受，以及應用層序號／逾時／重試討論。',
+    checks: [{label:'傳輸特性',keywords:['可靠','有序','重送','連線']},{label:'需求取捨',keywords:['延遲','遺失','即時']},{label:'應用層補強',keywords:['序號','逾時','重試','校驗']}],
+  },
+  {
+    id: 'network-layer-debug', kind: 'discussion', title: '服務無法連線時如何分層排查', category: '網路與安全', level: '基礎',
+    prompt: '程式突然無法連接遠端 HTTPS 服務。請從名稱解析、網路連線、TLS 到 HTTP 回應，描述你會如何逐層檢查。', code: '',
+    followup: '如果只有部分設備失敗，你還會比較哪些環境資訊？', hint: '使用錯誤訊息與日誌定位層次，再比較 DNS、路由、防火牆、憑證與伺服器狀態。',
+    checks: [{label:'分層定位',keywords:['DNS','解析','TCP','連線']},{label:'TLS 與憑證',keywords:['TLS','憑證','握手']},{label:'比較環境',keywords:['日誌','版本','網路','時間']}],
+  },
+  {
+    id: 'database-index-tradeoff', kind: 'discussion', title: '資料庫索引的效益與成本', category: '資料庫', level: '基礎',
+    prompt: '一張資料表的查詢變慢。你會如何判斷是否要新增索引？請同時考慮讀取、寫入、儲存空間與查詢計畫。', code: '',
+    followup: '若新增索引後查詢仍然很慢，你會接著檢查什麼？', hint: '先找實際慢查詢與執行計畫，再看選擇性、複合索引順序和寫入成本。',
+    checks: [{label:'量測查詢',keywords:['慢查詢','執行計畫','explain','量測']},{label:'索引成本',keywords:['寫入','儲存空間','維護']},{label:'欄位與選擇性',keywords:['選擇性','欄位順序','複合索引']}],
+  },
+  {
+    id: 'database-transaction', kind: 'discussion', title: '多步驟更新如何避免資料不一致', category: '資料庫與交易', level: '進階',
+    prompt: '一次操作需要更新兩張資料表，第二步失敗可能留下不一致資料。你會如何設計交易與錯誤處理？', code: '',
+    followup: '若流程還包含外部服務呼叫，資料庫交易能否涵蓋整個流程？', hint: '說明原子性、提交／回復、隔離需求；跨服務流程要另行考慮補償或可靠事件。',
+    checks: [{label:'原子性與回復',keywords:['原子性','rollback','回復','交易']},{label:'一致性邊界',keywords:['一致性','隔離','提交']},{label:'跨服務補償',keywords:['補償','saga','事件','重試']}],
+  },
+  {
+    id: 'test-plan-boundaries', kind: 'discussion', title: '如何替新功能設計測試', category: '測試與品質', level: '基礎',
+    prompt: '你完成一個接收使用者輸入並更新資料的功能。請說明會設計哪些單元、整合與邊界測試，並指出安全或錯誤情況。', code: '',
+    followup: '若時間有限，你會優先測哪些案例，理由是什麼？', hint: '涵蓋正常流程、空值／極端值、錯誤回應、權限與回歸，並說明風險排序。',
+    checks: [{label:'正常與邊界案例',keywords:['正常','邊界','空值','極端值']},{label:'整合與回歸',keywords:['整合','回歸','單元']},{label:'錯誤與安全',keywords:['錯誤','權限','安全']}],
+  },
+  {
+    id: 'flaky-test-debug', kind: 'discussion', title: '偶爾失敗的自動化測試', category: '測試與除錯', level: '進階',
+    prompt: 'CI 中有一項測試偶爾失敗，但在本機重跑多半通過。你會如何避免只用重跑掩蓋問題，並找到根因？', code: '',
+    followup: '你會如何向團隊說明暫時隔離測試的風險與後續安排？', hint: '保留失敗環境資訊，檢查時間依賴、共享狀態、執行順序、競爭條件與資源限制。',
+    checks: [{label:'保存失敗證據',keywords:['日誌','環境','種子','重現']},{label:'檢查非決定性來源',keywords:['競爭','時間','順序','共享狀態']},{label:'修復與追蹤',keywords:['根因','追蹤','隔離','期限']}],
+  },
+  {
+    id: 'retry-idempotency', kind: 'discussion', title: '網路重試會不會重複執行', category: '系統設計', level: '進階',
+    prompt: '客戶端呼叫服務逾時，不知道伺服器是否已完成操作，因此再次送出請求。你會如何避免重複扣款或重複寫入？', code: '',
+    followup: '如果伺服器在完成寫入後、回覆客戶端前當機，系統如何恢復狀態？', hint: '談逾時不等於失敗、冪等鍵、去重紀錄、原子寫入及可觀測性。',
+    checks: [{label:'理解逾時的不確定性',keywords:['逾時','不知道','不確定']},{label:'冪等與去重',keywords:['冪等','idempotency','去重']},{label:'持久化與恢復',keywords:['持久化','原子','恢復','紀錄']}],
+  },
+  {
+    id: 'team-bug-ownership', kind: 'discussion', title: '分享一次你追查問題的經驗', category: '專案合作', level: '基礎',
+    prompt: '請分享一次你在專案中遇到難以重現的錯誤或與他人一起解決問題的經驗。你做了什麼、如何同步進度，最後學到什麼？', code: '',
+    followup: '如果當時的作法沒有奏效，你接下來會怎麼調整？', hint: '以真實經驗描述背景、你採取的步驟、結果與反思；若是課堂專案也可以。',
+    checks: [{label:'具體情境',keywords:['情況','問題','錯誤','背景']},{label:'自己的行動',keywords:['我負責','我檢查','我提出','我協助']},{label:'結果與反思',keywords:['結果','學到','改進','反思']}],
+  },
+];
+
+const RETAINED_DISCUSSION_IDS = new Set([
+  'algo-complexity-choice','stack-heap-lifetime','process-thread-difference','race-condition',
+  'interrupt-handler','peripheral-bus-choice','tcp-udp-choice','database-index-tradeoff',
+  'test-plan-boundaries','team-bug-ownership',
+]);
+export const RETIRED_QUESTION_IDS = DISCUSSION_QUESTION_CANDIDATES.filter(question=>!RETAINED_DISCUSSION_IDS.has(question.id)).map(question=>question.id);
+
+const CODE_REVIEW_QUESTIONS = [
+  {
+    id:'review-null-pointer',kind:'code-review',title:'讀取陣列前有確認指標嗎',category:'C 基礎',level:'基礎',
+    prompt:'這段函式想回傳第一個數值。請說明可能的問題、你會如何修改，以及會用哪些輸入測試。',
+    code:'int firstValue(const int* values, int count) {\n    if (count == 0) return 0;\n    return values[0];\n}',
+    followup:'如果呼叫端傳入負數 count 或空指標，你會如何定義這個函式的行為？',
+    hint:'檢查 count 與指標是否都符合使用條件，再說明錯誤回報方式和測試案例。',
+    checks:[{label:'指標有效性',keywords:['空指標','null','nullptr','有效']},{label:'輸入範圍',keywords:['負數','count','範圍']},{label:'測試案例',keywords:['測試','空','邊界']}],
+  },
+  {
+    id:'review-buffer-copy',kind:'code-review',title:'複製字串時目的空間夠嗎',category:'C 字串與安全',level:'基礎',
+    prompt:'這段程式會把使用者提供的名稱複製到固定大小的緩衝區。請找出風險、提出修改方式，並說明如何測試。',
+    code:'void setName(const char* input) {\n    char name[8];\n    strcpy(name, input);\n    printf("%s\\n", name);\n}',
+    followup:'若輸入可能是空指標或長度不固定，你會如何設計函式介面？',
+    hint:'先比較輸入長度與目的緩衝區容量，再考慮終止字元、截斷或回報錯誤。',
+    checks:[{label:'緩衝區容量',keywords:['緩衝區','長度','容量','越界']},{label:'終止字元',keywords:['\\0','終止字元','null terminator']},{label:'安全處理',keywords:['檢查','截斷','回傳錯誤','容量參數']}],
+  },
+  {
+    id:'review-average-zero',kind:'code-review',title:'平均值函式的邊界情況',category:'C／C++ 基礎',level:'基礎',
+    prompt:'這段函式計算整數陣列的平均值。請指出邊界或結果上的問題，提出修改方向，並列出測試案例。',
+    code:'int average(const int* values, int count) {\n    int total = 0;\n    for (int i = 0; i < count; ++i) {\n        total += values[i];\n    }\n    return total / count;\n}',
+    followup:'如果陣列元素總和可能超過 int 範圍，你會怎麼處理？',
+    hint:'考慮 count 為零、指標有效性、整數除法和累加溢位。',
+    checks:[{label:'零筆資料',keywords:['零','count == 0','除以零','空陣列']},{label:'整數除法',keywords:['整數除法','小數','精度','double']},{label:'累加範圍',keywords:['溢位','long long','範圍']}],
+  },
+  {
+    id:'review-sizeof-pointer',kind:'code-review',title:'用 sizeof 計算指標指向的元素數',category:'C／C++ 指標',level:'進階',
+    prompt:'這段函式想複製來源陣列的所有元素。請說明迴圈次數可能為何不正確，以及你會如何修改介面。',
+    code:'void copyValues(int* destination, const int* source) {\n    size_t count = sizeof(source) / sizeof(source[0]);\n    for (size_t i = 0; i < count; ++i) {\n        destination[i] = source[i];\n    }\n}',
+    followup:'若要讓介面同時支援固定陣列與動態配置的資料，你會怎麼傳遞長度？',
+    hint:'函式參數中的陣列會退化為指標，sizeof(source) 取得的是指標大小，不是原陣列大小。',
+    checks:[{label:'陣列參數退化',keywords:['指標','退化','pointer']},{label:'sizeof 的結果',keywords:['指標大小','sizeof','元素數']},{label:'明確傳入長度',keywords:['長度參數','count','size']}],
+  },
+  {
+    id:'review-use-after-free',kind:'code-review',title:'釋放後還在使用指標',category:'C／C++ 記憶體',level:'進階',
+    prompt:'請閱讀這段 C++ 程式，說明可能出現的錯誤，以及如何改變資源管理方式避免它。',
+    code:'int readValue() {\n    int* value = new int(42);\n    delete value;\n    return *value;\n}',
+    followup:'若函式需要回傳多筆動態資料，你會如何表達所有權？',
+    hint:'追蹤配置、釋放與讀取的先後順序，再考慮值回傳或標準容器／智慧指標。',
+    checks:[{label:'釋放後使用',keywords:['釋放後','use-after-free','懸空']},{label:'所有權管理',keywords:['所有權','RAII','unique_ptr','容器']},{label:'替代回傳方式',keywords:['值回傳','vector','智慧指標']}],
+  },
+  {
+    id:'review-shared-counter',kind:'code-review',title:'多個執行緒同時更新計數器',category:'並行程式',level:'進階',
+    prompt:'多個執行緒會呼叫這段函式統計完成數量。請說明可能的錯誤，提出修正方式，並指出如何測試。',
+    code:'int completed = 0;\n\nvoid markCompleted() {\n    ++completed;\n}',
+    followup:'如果改用 mutex 或 atomic，你會如何選擇？還需要注意哪些共享狀態？',
+    hint:'遞增不是保證不可分割的操作；討論同步、臨界區和高併發測試。',
+    checks:[{label:'競爭條件',keywords:['競爭條件','race condition','遺失更新']},{label:'同步方式',keywords:['atomic','mutex','鎖']},{label:'併發測試',keywords:['併發','多執行緒','壓力測試']}],
+  },
+  {
+    id:'review-signed-overflow',kind:'code-review',title:'累加總和可能超過整數範圍',category:'C／C++ 效能與正確性',level:'進階',
+    prompt:'這段函式計算大量感測值的總和。請指出可能的數值錯誤，說明在 C++ 中的影響，並提出修正與測試方向。',
+    code:'int sumValues(const int* values, int count) {\n    int total = 0;\n    for (int i = 0; i < count; ++i) {\n        total += values[i];\n    }\n    return total;\n}',
+    followup:'如果輸入值本身也可能超出預期範圍，你會在哪一層做檢查？',
+    hint:'估算最大累加值並檢查型別範圍；有號整數溢位在 C++ 中不是可依賴的環繞行為。',
+    checks:[{label:'數值範圍估算',keywords:['範圍','最大值','上限']},{label:'較寬整數型別',keywords:['long long','int64','寬型別']},{label:'極端測試',keywords:['極端','最大','溢位','測試']}],
+  },
+];
+
+export const ADDITIONAL_QUESTIONS = [
+  ...DISCUSSION_QUESTION_CANDIDATES.filter(question=>RETAINED_DISCUSSION_IDS.has(question.id)),
+  ...CODE_REVIEW_QUESTIONS,
+];
+
+export const QUESTION_BANK = [...DEFAULT_QUESTIONS, ...ADDITIONAL_QUESTIONS, ...ADVANCED_CODING_CHALLENGES];
 
 const asText = (value) => typeof value === 'string' ? value : '';
 const nonBlank = (value) => asText(value).trim().length > 0;

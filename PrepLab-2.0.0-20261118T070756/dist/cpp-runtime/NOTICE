@@ -1,0 +1,24 @@
+wasm-clang-runtime
+Copyright 2026 CppStudio
+
+This product includes software derived from wasm-clang
+(https://github.com/binji/wasm-clang),
+Copyright 2020 WebAssembly Community Group participants,
+licensed under the Apache License, Version 2.0.
+
+This product includes binaries built from the LLVM Project
+(https://llvm.org), licensed under the Apache License v2.0
+with LLVM Exceptions (see LICENSE.llvm).
+
+This product includes a sysroot derived from wasi-sdk
+(https://github.com/WebAssembly/wasi-sdk), licensed under
+the Apache License v2.0 with LLVM Exceptions.
+
+The shipped memfs WebAssembly module is derived from memfs in
+binji/wasm-clang and binji/llvm-project (Apache-2.0). The source was
+modified for WASI compatibility and rebuilt with wasi-sdk 26.0; MAX_NODES
+was increased to 4096. The gzip artifact is pinned by SHA-256
+cbca9e27ceafbca840603a39fc71e4f83bfb085237c8eab84fd0401ac76806c7.
+Upstream source and build receipts: https://github.com/live-codes/clang-wasm.
+src/memfs/stb_sprintf.h is by Sean Barrett, public domain / MIT
+(see file header).

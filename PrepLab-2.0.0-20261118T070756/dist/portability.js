@@ -57,6 +57,30 @@ function question(value) {
     if (!Array.isArray(check.keywords) || check.keywords.length > 100) fail('提示字詞格式不正確。');
     check.keywords.forEach((keyword) => text(keyword, '提示字詞', 1000));
   }
+  if (value.kind !== undefined && !['discussion', 'code-review', 'coding'].includes(value.kind)) fail('題目類型格式不正確。');
+  if (value.starterCode !== undefined) {
+    if (!isObject(value.starterCode)) fail('不同語言的起始程式格式不正確。');
+    for (const language of ['python', 'c', 'cpp']) if (value.starterCode[language] !== undefined) text(value.starterCode[language], `${language} 起始程式`, 30000);
+  }
+  if (value.testCases !== undefined) {
+    if (!Array.isArray(value.testCases) || value.testCases.length > 10) fail('程式題範例測資格式不正確。');
+    for (const item of value.testCases) {
+      if (!isObject(item)) fail('程式題範例測資格式不正確。');
+      text(item.label, '測資名稱', 300, true);
+      text(item.input, '測資輸入', 2000);
+      text(item.expected, '預期輸出', 2000);
+    }
+  }
+  if (value.reasoningChecks !== undefined) {
+    if (!Array.isArray(value.reasoningChecks) || value.reasoningChecks.length > 30) fail('程式題思路檢查項目格式不正確。');
+    for (const check of value.reasoningChecks) {
+      if (!isObject(check)) fail('程式題思路檢查項目格式不正確。');
+      text(check.label, '思路檢查名稱', 300, true);
+      if (!Array.isArray(check.keywords) || check.keywords.length > 30) fail('程式題思路檢查字詞格式不正確。');
+      check.keywords.forEach((keyword) => text(keyword, '思路檢查字詞', 100));
+    }
+  }
+  if (value.kind === 'coding' && (!value.code?.trim() || !Array.isArray(value.testCases) || value.testCases.length === 0)) fail('程式挑戰需要起始程式與至少一個範例測資。');
 }
 /** Shared import validation. Return the original object without dropping extensions. */
 export function validateQuestion(value) {
@@ -107,6 +131,14 @@ function answer(value) {
     if (value[key] !== undefined) text(value[key], `回答 ${key}`, 100000);
   }
   if (value.followupShown !== undefined && typeof value.followupShown !== 'boolean') fail('追問狀態格式不正確。');
+  if (value.codeChanges !== undefined) {
+    if (!Array.isArray(value.codeChanges) || value.codeChanges.length > 1200) fail('程式版本紀錄數量不正確。');
+    for (const change of value.codeChanges) {
+      if (!isObject(change) || !Number.isSafeInteger(change.at) || change.at < 0 || !Number.isSafeInteger(change.start) || change.start < 0 || !Number.isSafeInteger(change.deleteCount) || change.deleteCount < 0) fail('程式版本紀錄格式不正確。');
+      text(change.insert, '程式版本內容', 20000);
+    }
+  }
+  if (value.codeChangesTruncated !== undefined && typeof value.codeChangesTruncated !== 'boolean') fail('程式版本紀錄狀態格式不正確。');
   // Null denotes no result. A present result must support every report renderer field.
   if (value.aiFeedback != null) aiResult(value.aiFeedback, false);
   if (value.aiComparison != null) aiResult(value.aiComparison, true);

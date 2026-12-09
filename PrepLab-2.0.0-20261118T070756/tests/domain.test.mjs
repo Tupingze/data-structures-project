@@ -5,10 +5,16 @@ import {
   analyzeAnswer, compareAnswers, summarizeSession, ensureDraft,
 } from '../dist/domain.js';
 
-test('question seed has five unique editable scenarios, three with code', () => {
-  assert.equal(DEFAULT_QUESTIONS.length, 5);
-  assert.equal(new Set(DEFAULT_QUESTIONS.map((question) => question.id)).size, 5);
-  assert.equal(DEFAULT_QUESTIONS.filter((question) => question.code).length, 3);
+test('question seed has seven unique editable scenarios, including three-language coding challenges', () => {
+  assert.equal(DEFAULT_QUESTIONS.length, 7);
+  assert.equal(new Set(DEFAULT_QUESTIONS.map((question) => question.id)).size, 7);
+  assert.equal(DEFAULT_QUESTIONS.filter((question) => question.code).length, 5);
+  const coding = DEFAULT_QUESTIONS.filter((question) => question.kind === 'coding');
+  assert.equal(coding.length, 2);
+  for (const question of coding) {
+    assert.ok(question.starterCode.python);
+    assert.ok(question.testCases.length > 0);
+  }
   assert.match(DEFAULT_PROFILE.jd, /非聯發科真實題庫/);
   for (const question of DEFAULT_QUESTIONS) {
     assert.ok(['基礎', '進階'].includes(question.level));
@@ -23,7 +29,7 @@ test('queue takes a bounded count and clones editable checks', () => {
   queue[0].checks[0].keywords.push('new keyword');
   assert.notEqual(DEFAULT_QUESTIONS[0].title, 'Changed');
   assert.ok(!DEFAULT_QUESTIONS[0].checks[0].keywords.includes('new keyword'));
-  assert.equal(buildQueue(DEFAULT_QUESTIONS, 99).length, 5);
+  assert.equal(buildQueue(DEFAULT_QUESTIONS, 99).length, 7);
   assert.equal(buildQueue(DEFAULT_QUESTIONS, -2).length, 0);
   assert.equal(buildQueue(DEFAULT_QUESTIONS, 'invalid').length, 3);
   assert.deepEqual(buildQueue(null, 3), []);

@@ -8,12 +8,16 @@
 
 備份：localStorage 狀態 + IndexedDB 錄音 → 版本化 JSON／base64 + SHA-256 → 新裝置驗證還原。沒有 RAG、向量資料庫或伺服器使用者資料庫。
 
+共用題庫 `QUESTION_BANK` 包含一般問答、程式閱讀、基礎與進階程式挑戰。篩選新增題目後，舊版 localStorage 會移除淘汰的候選題 ID，補入新題且不覆蓋同 ID 自訂內容；既有場次仍使用原題目快照。面試開始時依難度偏好洗牌，再按練習題數取題；可選擇必定抽到一題程式挑戰。Python、C、C++ 草稿按語言分開保存，程式差異及執行紀錄沿用一般場次保存在瀏覽器 localStorage。Python 由 Pyodide 在 sandboxed iframe／Web Worker 執行；C/C++ 由 Clang/LLD WebAssembly 在 Worker 編譯，編出的 WASI 程式在同一 Worker 執行。執行程式碼不會送到網站後端，5 秒後停止；C/C++ 編譯器約 29 MB gzip 靜態資源由本機 Node 伺服器提供並由瀏覽器快取，不需 Judge0。此為瀏覽器隔離，不等同伺服器級安全邊界。GPT 題目 schema 和回饋輸入支援三語言起始程式、程式版本及執行紀錄；本次未呼叫或驗證 GPT API。現有 `scripts/build-worker.mjs` Sites 打包器未包含大型 gzip 編譯器資源，C/C++ 需以 `npm start` 啟動驗收。
+
 ## 模組
 
 | 檔案 | 責任 |
 |---|---|
 | dist/app.js | 導覽、題庫、場次、報告、表單 |
 | dist/domain.js | 預設內容、純函式、規則式示範回饋 |
+| dist/coding.js | 程式差異紀錄、程式靜態規則分析；範例題加入 `dist/domain.js` 共用題庫 |
+| dist/coding-runner.js、dist/cpp-runtime/ | 瀏覽器端 C/C++ 編譯 Worker、WASI 執行器與上游授權 |
 | dist/features.js | GPT、語音與備份介面整合 |
 | dist/ai-client.js | 請求編號、錯誤、記憶體存取碼 |
 | dist/realtime.js | RTC、手動回合、取消與資源釋放 |
@@ -41,8 +45,8 @@
 
 ## 狀態與錯誤邊界
 
-localStorage key 為 `preplab.v1`，保留舊 key 以相容使用者。狀態含 profile、questions、active、history；場次保存題目快照、drafts、answers、metadata。題庫更新不改舊紀錄。錄音以 sessionId、questionId、slot（main／followup）關聯。
+localStorage key 為 `preplab.v1`，保留舊 key 以相容使用者。狀態含 profile、questions、active、history；場次保存題目快照、drafts、answers、metadata。程式挑戰沿用相同的場次、歷史與備份路徑，作答可包含 `codeChanges` 差異紀錄，回顧時由題目起始程式重播。題庫更新不改舊紀錄。錄音以 sessionId、questionId、slot（main／followup）關聯。
 
 備份 formatVersion=1，appVersion=2.0.0。破壞性變更需增加遷移與測試。保留未知延伸欄位，驗證已知欄位型別與上限。不要把示範關鍵詞檢查說成 AI 成績。
 
-後端限制請求大小、輸入長度、同來源與遠端存取碼。相同編號同內容的處理中請求共用結果，成功短暫快取，失敗可重試。去重與限流只在同一程序／Worker 實例有效，不是全域費用上限。公開使用需增加持久化配額、使用者身分與監控。
+後端限制請求大小、輸入長度、同來源與遠端存取碼。Python runtime 由 jsDelivr 載入，在 sandboxed iframe／Worker 執行；C/C++ 編譯器資源由本機 Node 靜態伺服器下載，在 Worker 中用 WebAssembly 編譯，使用者程式轉為 WASI 模組執行，5 秒看門狗會終止執行 Worker。程式碼只留在瀏覽器。這是練習用瀏覽器隔離，並非伺服器級安全邊界。Sites Worker 建置目前不打包 C/C++ gzip 二進位資源。相同編號同內容的 AI 請求共用處理結果，成功短暫快取，失敗可重試。去重與限流只在同一程序／Worker 實例有效，不是全域費用上限。公開使用需增加持久化配額、使用者身分與監控。
