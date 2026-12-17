@@ -9,16 +9,19 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - `docs/DEMO.md`（無金鑰／真金鑰 Demo 步驟與驗收清單）
 
 ## 1. Living Status（即時進度看板）
-- **最後更新**：`2026-12-17`
+- **最後更新**：`2026-12-18`
 - **環境與測試基線**：
-  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `55/55` 通過（含 OpenAI／Gemini 雙供應商、白名單模型切換、Gemini schema 去上限、5xx 重試與預設內建備援提示、C/C++ 起始碼保護、備份安全欄位與即時語音 mock 驗證）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收（各 3 組範例全通過）。
+  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `60/60` 通過（含程式題追問契約、引文外層標點正規化、`plan` 起始碼防洩漏同步、全場待改善重點彙整、雙供應商與備援切換、即時語音 mock 等）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收，且已完成 Gemini 與 OpenAI 真實文字端對端實測。
   - 備註：Windows Git checkout 換行符轉換會使舊版 `HANDOFF-MANIFEST.json` 的 `verify:handoff` 報雜湊不符（如 `dist/ai-client.js`），此屬預期；交付打包前重新執行 `npm run handoff` 即可。
 - **接手後四步驟進度（未經同意不可跳步）**：
-  - [ ] **1｜設定服務**：已設定本地 `.env` 的 `GEMINI_API_KEY`（未驗證 OpenAI 金鑰），預設 Gemini 模型改為 `gemini-3.5-flash-lite`（需在本機 `.env` 一併更新 `GEMINI_TEXT_MODEL`）；`OPENAI_API_KEY` 待補或確認僅走文字模式。
-  - [ ] **2｜實測文字面試**：已在 Gemini `gemini-3.5-flash-lite` 跑通「出題 → 回答 → 追問 → 回饋 → 重答比較」（引文與技術內容皆核對正確），發現兩項待改善問題；尚未測試斷線／額度不足邊界與 OpenAI 金鑰。
-  - [ ] **3｜實測語音**：使用真實麥克風驗證收音、播音、逐字稿、一次追問、換題與錄音保存；檢查拒絕權限、斷線與重連（尚未有 `OPENAI_API_KEY`，目前僅確認介面誠實停用）。
+  - [x] **1｜設定服務**：本機 `.env` 已設定 `OPENAI_API_KEY` 與 `GEMINI_API_KEY`，`/api/health` 驗證兩者皆 `configured: true`（請確認 `.env` 中 `GEMINI_TEXT_MODEL` 為 `gemini-3.5-flash-lite`）。
+  - [ ] **2｜實測文字面試**：已在 Gemini `gemini-3.5-flash-lite` 與 OpenAI `gpt-4.1-mini` 兩家皆跑通「出題 → 作答／程式執行 → 追問 → 一鍵全場回饋 → 重答比較」（引文與技術內容皆核對正確）；待補測斷線／額度不足邊界與最終 `gpt-4.1` 確認。
+  - [ ] **3｜實測語音**：使用真實麥克風驗證收音、播音、逐字稿、一次追問、換題與錄音保存；檢查拒絕權限、斷線與重連（尚未實測真實麥克風，僅確認 `realtimeConfigured: true` 時介面處於就緒狀態）。
   - [ ] **4｜調整並完成 Demo**：依教授要求調整職務題目、難度與回饋標準；以真實帳戶完整跑一次 Demo，整理限制與三位組員實際貢獻。
 - **實測數據與已知問題**：
+  - **`2026-12-18` OpenAI 真實文字實測（`gpt-4.1-mini`，資料分享免費每日額度，虛構資料，3 題含程式挑戰）**：
+    - 用量與延遲：`plan`（4,371 tokens，31.0s）、程式題 `followup`（2,861 tokens，4.2s，針對大量重複元素追問）、`feedback` 一鍵生成 3 題（Q1 8.3s / Q2 9.9s / Q3 12.5s，合計 30.6s）、程式題 `compare`（3,829 tokens，7.9s）。引文與程式片段皆 100% 對應原文，且上方「本場待加強重點清單」成功彙整 3 題共 11 條建議（不額外耗 API）。
+    - 發現與修復：(1) `gpt-4.1-mini` 原先因引文把逗號改成句號及 `improvements` 缺原文時填寫說明字句，連 6 次遭 `validateEvidence` 擋回 `502`——已強化 `feedback`/`compare` 引文規則並於 `validateEvidence` 新增 `cleanQuote`（僅去外層引號與結尾標點、統一 `\r\n`，仍嚴格拒絕改寫與捏造引文）；(2) `plan` 曾將完整解法寫入 `coding-two-sum` 的 `question.code`——已於 `repairPlannedCodingStarters` 強制同步 `q.code = q.starterCode.python`；(3) 修正深色程式面板內白底按鈕文字色對比（`.coding-editor-panel .btn:not(.primary):not(.soft){color:var(--ink)}`）。
   - **`2026-12-17` Gemini 真實文字實測（`gemini-3.5-flash-lite`，免費層，虛構資料）**：
     - 用量與延遲：`plan`（3,165 tokens，約 3–5s）、`followup`（837／724 tokens，約 2–4s）、`feedback`（1,288 tokens，約 2–4s）、`compare`（1,405 tokens，約 2–5s）。費用為 \$0（Google AI Studio 免費層）。`feedback` 與 `compare` 引文 100% 逐字對應回答原文；程式題 Python 3 組範例測資通過，語音面板誠實顯示僅支援 OpenAI 並停用。
     - 修復的問題：(1) Google AI Studio 對新用戶停用 `gemini-2.5-flash`（404 `PROVIDER_ACCESS`），預設改為 `gemini-3.5-flash-lite`；(2) `schemas.plan` 含 `maxLength`／`maxItems` 觸發 Gemini `responseJsonSchema` 400 狀態機上限，改以 `geminiSchema()` 移除上限欄位後送出（後端 `validateOutput` 仍嚴格檢查）。
@@ -38,7 +41,9 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
   - `2026-12-09`：調整題目預覽資訊順序，題名移到標籤上方並再放大一號；題目卡片整行可點擊或以鍵盤 Enter／空白鍵開啟預覽，移除冗餘的預覽按鈕，編輯／刪除仍各自操作。已在目前開啟的網站驗收：點擊卡片題幹區開啟正確題目預覽，題名在標籤上方且字級較大；編輯按鈕開啟編輯表單後取消，未保存或修改題庫。`node --check dist/app.js`、`git diff --check` 通過。
   - `2026-12-15`：文字面試擴充支援雙供應商（OpenAI Responses + Google AI Studio Gemini `generateContent`），`.env.example` 新增 `GEMINI_API_KEY`、`GEMINI_TEXT_MODEL=gemini-2.5-flash`、`AI_PROVIDER=auto`；網頁「練習設定」可手動切換 `auto`／`gemini`／`openai`。採方案 A：即時語音維持 OpenAI Realtime（未設 `OPENAI_API_KEY` 時誠實提示不啟用）。離線測試擴充至 `49/49` 通過；本次皆為離線 mock 測試，尚未以真實金鑰呼叫 OpenAI 或 Gemini API。
   - `2026-12-17`：補齊 3 題程式挑戰的 C／C++ 起始碼並修正報告 Markdown 匯出語言標籤；`server/api.mjs` 與 `.env.example` 新增 Gemini 5xx 自動重試 1 次、預設內建自動備援模型切換（可用 `GEMINI_FALLBACK_MODELS=none` 關閉）與前端明確切換提示、以及 `plan` C／C++ 起始碼保護；練習設定新增依供應商區分的白名單模型選單（如 `gemini-3.1-flash-lite`、`gpt-4.1-mini` 等），離線測試擴充至 `55/55` 通過。
+  - `2026-12-18`：完成 3 項核心體驗升級並通過示範與真實 OpenAI（`gpt-4.1-mini`）瀏覽器端對端驗收：(1) 程式挑戰題補上示範與 AI 追問（針對程式碼與測資執行紀錄）並於回顧顯示追問補充；(2) 修復 `codingReview` 未渲染重答對照與 `editRetake` 未帶入 C/C++ 程式的 Bug，統一文案為「AI」；(3) 回顧頁新增「一鍵生成剩餘 N 題 AI 回饋」與純前端「本場待加強重點清單」彙整（`collectImprovementDigest`）；並修復 `validateEvidence` 外層引號／結尾標點誤殺、`plan` `q.code` 防洩漏同步與深色面板按鈕對比，離線測試擴充至 `60/60` 通過。
 - **近期變更紀錄**：
+  - `2026-12-18`：新增程式題追問、修復程式題重答回顧與 `editRetake`、新增一鍵全場 AI 回饋與待加強重點清單彙整，並完成 OpenAI `gpt-4.1-mini` 真實端對端實測與引文／對比修復。
   - `2026-12-17`：新增按供應商區分的白名單模型選單與預設內建 Gemini 自動備援（含前端切換提示），並完成首次真實 Gemini 端對端實測、5xx 重試、3 題 C／C++ 起始碼、`plan` 起始碼保護與匯出語言修正。
   - `2026-12-15`：新增 Gemini 文字面試雙供應商支援與前端切換介面，維持零依賴與 OpenAI-only 語音邊界。
   - `2026-11-22`：建立雙層 `AGENTS.md` 工作基準與 `update-agents-md` / `handoff-acceptance` Skills。
@@ -66,7 +71,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - **機密保護**：絕不將 `.env`、真實 `OPENAI_API_KEY`（`sk-...`）或個人敏感資料寫入程式碼、文件、commit 或交接壓縮包。
 
 ## 4. 驗證與交付規則（Definition of Done）
-- **測試基線**：目前離線測試 `npm test` 為 `55/55` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
+- **測試基線**：目前離線測試 `npm test` 為 `60/60` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
 - **人工／瀏覽器驗證**：執行 `npm start` 開啟 `http://127.0.0.1:4173`（Windows 亦可雙擊 `start-windows.cmd`）。
 - **交付下一位前**：執行 `npm run handoff` 產生新版 ZIP 與 `HANDOFF-MANIFEST.json`，並對新產出的 `releases/` 內容執行 `npm run verify:handoff` 確認雜湊一致。
 

@@ -390,3 +390,36 @@ export function summarizeSession(session = {}) {
     totalChars: records.reduce((total, answer) => total + textLength(answer.text) + textLength(answer.followupText) + textLength(answer.retakeText), 0),
   };
 }
+
+export function collectImprovementDigest(session = {}) {
+  const questions = Array.isArray(session?.questions) ? session.questions : [];
+  const answers = Array.isArray(session?.answers) ? session.answers : [];
+  const answerById = new Map();
+  for (const answer of answers) {
+    if (answer && typeof answer.questionId === 'string') answerById.set(answer.questionId, answer);
+  }
+  let totalAnswered = 0;
+  let feedbackCount = 0;
+  const items = [];
+  questions.forEach((question, index) => {
+    const answer = answerById.get(question?.id);
+    if (!answer) return;
+    totalAnswered += 1;
+    const improvements = answer.aiFeedback?.data?.improvements;
+    if (!answer.aiFeedback?.data) return;
+    feedbackCount += 1;
+    for (const item of Array.isArray(improvements) ? improvements : []) {
+      const point = asText(item?.point).trim();
+      const suggestion = asText(item?.suggestion).trim();
+      if (!point && !suggestion) continue;
+      items.push({
+        questionIndex: index + 1,
+        questionId: asText(question?.id),
+        title: asText(question?.title),
+        point,
+        suggestion,
+      });
+    }
+  });
+  return { totalAnswered, feedbackCount, items };
+}

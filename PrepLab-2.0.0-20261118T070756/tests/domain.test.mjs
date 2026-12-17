@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_QUESTIONS, QUESTION_BANK, DEFAULT_PROFILE, buildQueue,
-  analyzeAnswer, compareAnswers, summarizeSession, ensureDraft,
+  analyzeAnswer, compareAnswers, summarizeSession, ensureDraft, collectImprovementDigest,
 } from '../dist/domain.js';
 
 test('question seed has seven unique editable scenarios, including three-language coding challenges', () => {
@@ -121,4 +121,45 @@ test('draft helper preserves saved edits and repairs invalid records', () => {
   drafts.partial={text:'saved',extension:'keep'};
   assert.deepEqual(ensureDraft(drafts,'partial','seed'),{text:'saved',code:'seed',followupText:'',followupShown:false,followupPrompt:'',extension:'keep'});
   assert.throws(() => ensureDraft([], 'question'), TypeError);
+});
+
+test('collectImprovementDigest aggregates answered AI feedback improvements and skips unanswered questions', () => {
+  const q1 = { id: 'q1', title: '題目一' };
+  const q2 = { id: 'q2', title: '題目二' };
+  const q3 = { id: 'q3', title: '題目三' };
+  assert.deepEqual(collectImprovementDigest({}), { totalAnswered: 0, feedbackCount: 0, items: [] });
+
+  const partial = collectImprovementDigest({
+    questions: [q1, q2, q3],
+    answers: [
+      { questionId: 'q1', text: 'ans1', aiFeedback: { data: { improvements: [{ point: '缺少邊界', suggestion: '補空輸入測試' }, { point: '', suggestion: '' }] } } },
+      { questionId: 'q2', text: 'ans2' },
+    ],
+  });
+  assert.equal(partial.totalAnswered, 2);
+  assert.equal(partial.feedbackCount, 1);
+  assert.deepEqual(partial.items, [{ questionIndex: 1, questionId: 'q1', title: '題目一', point: '缺少邊界', suggestion: '補空輸入測試' }]);
+
+  const full = collectImprovementDigest({
+    questions: [q1, q2],
+    answers: [
+      { questionId: 'q1', text: 'ans1', aiFeedback: { data: { improvements: [{ point: 'P1', suggestion: 'S1' }] } } },
+      { questionId: 'q2', text: 'ans2', aiFeedback: { data: { improvements: [{ point: 'P2', suggestion: 'S2' }] } } },
+    ],
+  });
+  assert.equal(full.totalAnswered, 2);
+  assert.equal(full.feedbackCount, 2);
+  assert.equal(full.items.length, 2);
+  assert.equal(full.items[1].questionIndex, 2);
+});
+
+test('compareAnswers detects newly added coding reasoning topics on retake', () => {
+  const codingQ = QUESTION_BANK.find((q) => q.id === 'coding-two-sum');
+  const result = compareAnswers('我用雙層迴圈暴力解。', '我改用雜湊表記錄補數，時間複雜度是 O(n)，並測試空陣列邊界。', {
+    ...codingQ,
+    checks: codingQ.reasoningChecks || [],
+  });
+  assert.ok(result.newlyMentioned.includes('解法或查找方式'));
+  assert.ok(result.newlyMentioned.includes('複雜度'));
+  assert.ok(result.newlyMentioned.includes('邊界情況'));
 });

@@ -333,3 +333,65 @@ test('allowlisted model selection routes correctly, rejects unlisted models, and
   assert.equal(mismatch.status,400);assert.equal((await mismatch.json()).error.code,'INVALID_INPUT');
   assert.equal(seen.length,beforeCalls);
 });
+
+test('coding followup accepts code, codes, language, and executionHistory even when text is empty on OpenAI and Gemini',async()=>{
+  const codingQ={
+    id:'coding-two-sum',kind:'coding',title:'兩數之和',category:'陣列與雜湊表',level:'基礎',
+    prompt:'找兩數索引',code:'print(1)',
+    starterCode:{python:'print(1)',c:'int main(){return 0;}',cpp:'#include <iostream>\nint main(){return 0;}'},
+    followup:'複雜度為何？',hint:'用雜湊表',checks:[],
+    testCases:[{label:'t1',input:'2 4\n2 2\n',expected:'0 1'}],reasoningChecks:[],
+  };
+  const codingAnswer={
+    text:'',
+    code:'#include <iostream>\nint main(){/* brute force */}',
+    codes:{python:'print(1)',c:'int main(){return 0;}',cpp:'#include <iostream>\nint main(){/* brute force */}'},
+    language:'cpp',
+    executionHistory:[{mode:'test',language:'cpp',results:[{label:'t1',passed:true,status:'執行完成',stdout:'0 1',stderr:'',compileOutput:'',time:'0.002'}]}],
+  };
+
+  let oaiBody;
+  const oaiApi=handler({},async(_url,options)=>{oaiBody=JSON.parse(options.body);return responseData({followup:'你的 C++ 雙層迴圈時間複雜度為何？'});});
+  const oaiRes=await oaiApi(request({action:'followup',requestId:'coding-fu-oai',profile,question:codingQ,answer:codingAnswer}));
+  assert.equal(oaiRes.status,200);
+  assert.equal((await oaiRes.json()).data.followup,'你的 C++ 雙層迴圈時間複雜度為何？');
+  assert.ok(oaiBody.instructions.includes('executionHistory'));
+
+  let gemBody;
+  const gemApi=geminiHandler({},async(_url,options)=>{gemBody=JSON.parse(options.body);return geminiResponse({followup:'如果輸入有十萬筆資料，這份 C++ 解法會發生什麼事？'});});
+  const gemRes=await gemApi(request({action:'followup',requestId:'coding-fu-gem',profile,question:codingQ,answer:codingAnswer}));
+  assert.equal(gemRes.status,200);
+  assert.equal((await gemRes.json()).data.followup,'如果輸入有十萬筆資料，這份 C++ 解法會發生什麼事？');
+  assert.ok(gemBody.systemInstruction.parts[0].text.includes('executionHistory'));
+});
+
+test('evidence validation normalizes outer quotes/trailing punctuation while rejecting punctuation-only or paraphrased evidence',async()=>{
+  const reqPayload={...body,action:'feedback',answer:{text:'我負責設計雜湊索引與檔案讀寫模組，並撰寫單元測試。',code:'',followupText:''}};
+  const okData={summary:'摘要',strengths:[{point:'模組',evidence:'「我負責設計雜湊索引與檔案讀寫模組。」'}],improvements:[{point:'缺少細節',evidence:'',suggestion:'補充說明'}],unassessed:[]};
+  const okRes=await handler({},async()=>responseData(okData))(request({...reqPayload,requestId:'ev-ok-punct'}));
+  assert.equal(okRes.status,200);
+
+  for(const badEvidence of ['。','「」','解答中沒有描述空陣列處理','未曾說過的話']){
+    const badData={summary:'摘要',strengths:[{point:'模組',evidence:badEvidence}],improvements:[],unassessed:[]};
+    const badRes=await handler({},async()=>responseData(badData))(request({...reqPayload,requestId:`ev-bad-${badEvidence.length}`}));
+    assert.equal(badRes.status,502);
+    assert.equal((await badRes.json()).error.code,'INVALID_MODEL_OUTPUT');
+  }
+});
+
+test('plan syncs coding question code field to starterCode.python so solutions cannot leak via q.code',async()=>{
+  const qWithLeak={
+    ...question,id:'coding-two-sum',kind:'coding',title:'兩數之和',
+    code:'def two_sum(values, target): return [0, 1] # leaked solution',
+    starterCode:{
+      python:'def two_sum(values, target):\n    # TODO\n    return [-1, -1]',
+      c:'#include <stdio.h>\nint main(void){int x; if(scanf("%d",&x)!=1)return 0; return 0;}',
+      cpp:'#include <iostream>\nint main(){int x; std::cin>>x; return 0;}',
+    },
+    testCases:[{label:'t',input:'1',expected:'1'}],
+  };
+  const res=await geminiHandler({},async()=>geminiResponse({questions:[qWithLeak]}))(request({...body,action:'plan',requestId:'plan-sync-code',questions:[]}));
+  assert.equal(res.status,200);
+  const out=await res.json();
+  assert.equal(out.data.questions[0].code,qWithLeak.starterCode.python);
+});

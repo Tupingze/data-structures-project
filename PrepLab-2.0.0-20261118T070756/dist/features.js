@@ -2,6 +2,7 @@ import { fetchHealth, interviewRequest, setAccessToken, hasAccessToken } from '.
 import { InterviewVoice } from './realtime.js';
 import { createBackup, parseBackup, MAX_BACKUP_BYTES } from './portability.js';
 import { putRecording, listRecordings, replaceRecordings, deleteSessionRecordings, clearRecordings } from './audio-store.js';
+import { collectImprovementDigest } from './domain.js';
 
 export function createFeatures(h) {
   let health = null, busy = false, voice = null, voiceStatus = 'disconnected', audioWrites = Promise.resolve(), voiceClosing = Promise.resolve();
@@ -153,24 +154,33 @@ export function createFeatures(h) {
         syncSetupControls(prof.aiModel||'auto');
       }
     }
-    if(location.hash==='#room'&&s?.mode==='ai'&&h.question()?.kind!=='coding') {
-      const roomProvider=s.planMeta?.provider||resolveClientProvider(s.profile?.aiProvider);
+    if(location.hash==='#room'&&s?.mode==='ai') {
+      const q=h.question(),roomProvider=s.planMeta?.provider||resolveClientProvider(s.profile?.aiProvider);
       const label=providerLabel(roomProvider);
-      $('.interviewer small').textContent=`${label} 面試 · 先思考，再說明`;
-      $('.session-disclaimer').textContent=`${label} 回饋可能有誤，請核對依據。程式只做分析，不會編譯或執行。`;
       const f=$('[data-action="followup"]');if(f)f.textContent=`請 ${label} 追問`;
       const ftag=$('.followup .answer-label span');if(ftag)ftag.textContent=`${label} 追問`;
-      const target=$('.interviewer');
-      if(health&&!health.realtimeConfigured) {
-        target.insertAdjacentHTML('afterend',`<div class="voice-panel"><div class="section-title"><h3>語音面試</h3><span id="voice-status" role="status">尚未啟用</span></div><p class="feedback-note">即時語音面試目前僅支援 OpenAI Realtime（需設定 <code>OPENAI_API_KEY</code>）。使用 Gemini 時可改用上方本機錄音與文字作答。</p><div class="toolbar"><button class="btn small" data-action="voice-connect" disabled>連接語音（需 OpenAI Key）</button><button class="btn small" data-action="voice-record" disabled>開始口頭回答</button></div></div>`);
+      if(q?.kind==='coding') {
+        const disc=$('.session-disclaimer');if(disc)disc.textContent=`程式會在瀏覽器中執行；${label} 追問與回饋可能有誤，請核對依據與實際測資結果。`;
       } else {
-        target.insertAdjacentHTML('afterend',`<div class="voice-panel"><div class="section-title"><h3>語音面試</h3><span id="voice-status" role="status"></span></div><p class="feedback-note">按鈕控制開始與結束。即時語音由 OpenAI Realtime 提供，語音會送往 OpenAI；逐字稿可在回答欄核對。每題最多一次追問。</p><div class="toolbar"><button class="btn small" data-action="voice-connect">連接語音</button><button class="btn small" data-action="voice-record">開始口頭回答</button><button class="text-button" data-action="voice-play">播放語音</button><button class="text-button" data-action="voice-close">斷開</button></div></div>`);
-        paintVoice();
+        $('.interviewer small').textContent=`${label} 面試 · 先思考，再說明`;
+        $('.session-disclaimer').textContent=`${label} 回饋可能有誤，請核對依據。程式只做分析，不會編譯或執行。`;
+        const target=$('.interviewer');
+        if(health&&!health.realtimeConfigured) {
+          target.insertAdjacentHTML('afterend',`<div class="voice-panel"><div class="section-title"><h3>語音面試</h3><span id="voice-status" role="status">尚未啟用</span></div><p class="feedback-note">即時語音面試目前僅支援 OpenAI Realtime（需設定 <code>OPENAI_API_KEY</code>）。使用 Gemini 時可改用上方本機錄音與文字作答。</p><div class="toolbar"><button class="btn small" data-action="voice-connect" disabled>連接語音（需 OpenAI Key）</button><button class="btn small" data-action="voice-record" disabled>開始口頭回答</button></div></div>`);
+        } else {
+          target.insertAdjacentHTML('afterend',`<div class="voice-panel"><div class="section-title"><h3>語音面試</h3><span id="voice-status" role="status"></span></div><p class="feedback-note">按鈕控制開始與結束。即時語音由 OpenAI Realtime 提供，語音會送往 OpenAI；逐字稿可在回答欄核對。每題最多一次追問。</p><div class="toolbar"><button class="btn small" data-action="voice-connect">連接語音</button><button class="btn small" data-action="voice-record">開始口頭回答</button><button class="text-button" data-action="voice-play">播放語音</button><button class="text-button" data-action="voice-close">斷開</button></div></div>`);
+          paintVoice();
+        }
       }
     }
     if(location.hash==='#report') {
       const report=h.selectedReport();if(!report)return;
       const note=$('main > .note');if(note)note.textContent='字詞標記僅供自我檢查。AI 分析會另列引用依據，不代表執行測試、錄取機率或正式能力評分。';
+      const answered=report.questions.map(q=>({q,a:report.answers.find(x=>x.questionId===q.id)})).filter(item=>item.a);
+      const pending=answered.filter(item=>!item.a.aiFeedback);
+      const digest=collectImprovementDigest(report);
+      const digestHTML=`<section class="panel report-digest" id="report-digest"><div class="report-digest-head"><div><h3>本場 AI 回饋總覽</h3><span id="batch-feedback-status" class="feedback-note">${answered.length?`已生成 ${digest.feedbackCount} / ${answered.length} 題回饋`:'尚無已作答題目'}</span></div>${pending.length?`<button class="btn small primary" data-action="ai-feedback-all">一鍵生成剩餘 ${pending.length} 題 AI 回饋</button>`:answered.length?`<span class="tag">已完成全部 ${answered.length} 題 AI 回饋</span>`:''}</div>${digest.items.length?`<h4>本場待加強重點清單</h4><ul class="improvement-digest">${digest.items.map(item=>`<li><b>第 ${item.questionIndex} 題《${E(item.title)}》· ${E(item.point)}</b>：${E(item.suggestion)}</li>`).join('')}</ul><p class="feedback-note">由各題已生成之 AI 回饋自動彙整，不額外消耗 API。</p>`:digest.feedbackCount>0?'<p class="feedback-note">已完成回饋的題目目前未列出額外待改善項目（由各題已生成之 AI 回饋自動彙整，不額外消耗 API）。</p>':answered.length?'<p class="feedback-note">點選「一鍵生成」或各題「生成回饋」，系統會自動在此彙整本場待加強重點清單（不額外消耗 API）。</p>':''}</section>`;
+      if(note)note.insertAdjacentHTML('afterend',digestHTML);
       document.querySelectorAll('.report-card').forEach((card,i)=>{
         const q=report.questions[i],a=report.answers.find(x=>x.questionId===q.id);if(!a)return;
         const recordings=[...h.audioURLs.entries()].filter(([key])=>key.startsWith(`${report.id}:${q.id}:`));
@@ -209,7 +219,7 @@ export function createFeatures(h) {
     const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action,id=b.dataset.id;
     if(busy&&action!=='close-dialog'){e.preventDefault();e.stopImmediatePropagation();h.toast('正在處理，請稍候。');return;}
     if(voice?.busy&&['next','followup','finish-early','confirm-finish','mic'].includes(action)){e.preventDefault();e.stopImmediatePropagation();h.toast('請先結束語音回答並等待文字紀錄完成，或斷開語音。');return;}
-    const custom=['settings','save-access','backup-export','backup-import','ai-feedback','ai-compare','voice-connect','voice-record','voice-play','voice-close'];
+    const custom=['settings','save-access','backup-export','backup-import','ai-feedback','ai-feedback-all','ai-compare','voice-connect','voice-record','voice-play','voice-close'];
     if(action==='followup'&&h.current()?.mode==='ai')custom.push('followup');
     if(!custom.includes(action)) {if(['next','pause','confirm-finish','confirm-clear','tour-start'].includes(action))disconnect();return;}
     e.preventDefault();e.stopImmediatePropagation();
@@ -222,15 +232,48 @@ export function createFeatures(h) {
       if(action==='save-access'){setAccessToken($('#access-token').value);await settings();h.toast(hasAccessToken()?'存取碼已套用':'已清除存取碼');return;}
       if(action==='backup-export'){await exportBackup();h.toast('完整備份已下載');return;}
       if(action==='followup'){
-        const s=h.current(),q=h.question(),d=h.draft();if(s.paused||d.followupShown)return;if(!d.text.trim())throw Error('請先輸入回答重點。');
+        const s=h.current(),q=h.question(),d=h.draft();if(s.paused||d.followupShown)return;
+        if(q?.kind==='coding'){
+          h.captureCodeChange?.();
+          const hasCodingWork=Boolean(d.text.trim()||h.codingModified?.(q,d)||(d.codeChanges||[]).length||(d.executionHistory||[]).length);
+          if(!hasCodingWork)throw Error('請先修改程式、執行測資或輸入解題思路。');
+        }else if(!d.text.trim())throw Error('請先輸入回答重點。');
         disconnect();const r=await interviewRequest({action:'followup',provider:s.planMeta?.provider||s.profile?.aiProvider||'auto',model:s.profile?.aiModel||'auto',profile:s.profile,question:q,answer:d},`${s.id}:${q.id}`);
         if(h.current()?.id!==s.id||h.question()?.id!==q.id)return;
-        d.followupShown=true;d.followupPrompt=r.data.followup;d.followupMeta=r.meta;h.save();h.render();notifyFallback(r.meta);return;
+        d.followupShown=true;d.followupPrompt=r.data.followup;d.followupMeta=r.meta;h.save();h.render();notifyFallback(r.meta);$('#followup-answer')?.focus();return;
+      }
+      if(action==='ai-feedback-all'){
+        const s=h.selectedReport();if(!s)return;
+        const targets=s.questions.map(q=>({q,a:s.answers.find(x=>x.questionId===q.id)})).filter(item=>item.a&&!item.a.aiFeedback);
+        if(!targets.length){h.toast('所有已作答題目皆已完成 AI 回饋。');return;}
+        const chosenProvider=reportProvider(s),chosenModel=reportModel(s,chosenProvider);
+        let okCount=0,failCount=0,stoppedEarly=false;
+        for(let i=0;i<targets.length;i++){
+          if(location.hash!=='#report'||h.selectedReport()?.id!==s.id)return;
+          const {q,a}=targets[i];
+          const statusEl=$('#batch-feedback-status');
+          if(statusEl)statusEl.textContent=`正在生成第 ${i+1} / ${targets.length} 題（${q.title}）AI 回饋……`;
+          try{
+            const r=await interviewRequest({action:'feedback',provider:chosenProvider,model:chosenModel,profile:s.profile,question:q,answer:a},`${s.id}:${q.id}`);
+            a.aiFeedback=r;okCount++;h.save();
+            if(location.hash==='#report'&&h.selectedReport()?.id===s.id)h.render();
+            notifyFallback(r.meta);
+          }catch(err){
+            failCount++;
+            const msg=String(err?.message||'');
+            if(/金鑰|存取碼|額度|速率|限制|OPENAI_API_KEY|GEMINI_API_KEY/.test(msg)){
+              stoppedEarly=true;h.toast(`已生成 ${okCount} 題；第 ${i+1} 題中止：${msg}`);break;
+            }
+          }
+        }
+        if(failCount&&location.hash==='#report'&&h.selectedReport()?.id===s.id)h.render();
+        if(!stoppedEarly)h.toast(failCount?`已生成 ${okCount} 題 AI 回饋，另有 ${failCount} 題失敗，可單獨重試。`:`已完成全部 ${okCount} 題 AI 回饋。`);
+        return;
       }
       if(action==='ai-feedback'||action==='ai-compare'){
         const s=h.selectedReport(),q=s.questions.find(q=>q.id===id),a=s.answers.find(a=>a.questionId===id);if(!a)return;
         const chosenProvider=reportProvider(s);
-        const r=await interviewRequest({action:action==='ai-feedback'?'feedback':'compare',provider:chosenProvider,model:reportModel(s,chosenProvider),profile:s.profile,question:q,answer:action==='ai-feedback'?a:{text:a.retakeText,code:a.retakeCode,followupText:''},...(action==='ai-compare'?{previousAnswer:a}:{})},`${s.id}:${id}`);
+        const r=await interviewRequest({action:action==='ai-feedback'?'feedback':'compare',provider:chosenProvider,model:reportModel(s,chosenProvider),profile:s.profile,question:q,answer:action==='ai-feedback'?a:{text:a.retakeText,code:a.retakeCode,language:a.language||'python',followupText:''},...(action==='ai-compare'?{previousAnswer:a}:{})},`${s.id}:${id}`);
         a[action==='ai-feedback'?'aiFeedback':'aiComparison']=r;h.save();h.render();notifyFallback(r.meta);return;
       }
       if(action==='voice-connect'){
