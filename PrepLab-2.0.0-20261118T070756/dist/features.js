@@ -7,14 +7,35 @@ export function createFeatures(h) {
   let health = null, busy = false, voice = null, voiceStatus = 'disconnected', audioWrites = Promise.resolve(), voiceClosing = Promise.resolve();
   const E = h.esc, $ = s => document.querySelector(s);
   const labels = { disconnected:'尚未連線',connecting:'連線中',ready:'準備就緒',listening:'正在收音',processing:'處理回答中',speaking:'面試官說話中' };
+  const MODEL_LABELS = {
+    'gemini-3.1-flash-lite': 'gemini-3.1-flash-lite（輕量測試）',
+    'gemini-3.5-flash-lite': 'gemini-3.5-flash-lite（平衡）',
+    'gemini-3.5-flash': 'gemini-3.5-flash（進階）',
+    'gpt-4.1-mini': 'gpt-4.1-mini（輕量省額度）',
+    'gpt-4.1': 'gpt-4.1（標準）',
+  };
+  const DEFAULT_MODELS = {
+    gemini: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'],
+    openai: ['gpt-4.1-mini', 'gpt-4.1'],
+  };
   const providerLabel = p => p === 'gemini' ? 'Gemini' : p === 'openai' ? 'OpenAI' : 'AI';
   const resolveClientProvider = requested => ['gemini', 'openai'].includes(requested) ? requested : (health?.defaultProvider || null);
   const isProviderReady = p => !health?.providers?.[p] || Boolean(health.providers[p].configured);
+  const modelsFor = p => { const list = health?.providers?.[p]?.models; return Array.isArray(list) && list.length ? list : (DEFAULT_MODELS[p] || []); };
   function reportProvider(session) {
     const sessionPref = session?.profile?.aiProvider;
     if (['gemini', 'openai'].includes(sessionPref) && isProviderReady(sessionPref)) return sessionPref;
     const currentPref = h.getState().profile?.aiProvider;
     if (['gemini', 'openai'].includes(currentPref) && isProviderReady(currentPref)) return currentPref;
+    return 'auto';
+  }
+  function reportModel(session, chosenProvider) {
+    const targetProvider = resolveClientProvider(chosenProvider);
+    if (!targetProvider) return 'auto';
+    const allowed = modelsFor(targetProvider);
+    for (const candidate of [session?.profile?.aiModel, h.getState().profile?.aiModel]) {
+      if (candidate && candidate !== 'auto' && allowed.includes(candidate)) return candidate;
+    }
     return 'auto';
   }
   async function refresh() { try { health = await fetchHealth(); } catch { health = null; } paintBadge(); return health; }
@@ -30,29 +51,42 @@ export function createFeatures(h) {
     }
     if(location.hash==='#setup') syncSetupControls();
   }
-  function syncSetupControls() {
-    const modeEl=$('#practice-mode'),providerField=$('#ai-provider-field'),providerEl=$('#ai-provider'),providerNote=$('#ai-provider-note'),aside=$('.side-summary');
+  function syncSetupControls(preferredModel) {
+    const modeEl=$('#practice-mode'),providerField=$('#ai-provider-field'),providerEl=$('#ai-provider'),modelField=$('#ai-model-field'),modelEl=$('#ai-model'),providerNote=$('#ai-provider-note'),aside=$('.side-summary');
     if(!modeEl||!providerField||!providerEl||!aside) return;
     const pOpenAI=health?.providers?.openai,pGemini=health?.providers?.gemini,def=health?.defaultProvider;
     const opts=providerEl.options;
     if(opts[0]) opts[0].textContent=def?`自動選擇（目前預設：${providerLabel(def)}）`:'自動選擇（依後端設定）';
-    if(opts[1]) opts[1].textContent=pGemini?`Google Gemini（${pGemini.configured?'已設定':'尚未設定'} · ${pGemini.textModel}）`:'Google Gemini（免費額度文字面試）';
-    if(opts[2]) opts[2].textContent=pOpenAI?`OpenAI（${pOpenAI.configured?'已設定':'尚未設定'} · ${pOpenAI.textModel}）`:'OpenAI（GPT 文字＋即時語音）';
+    if(opts[1]) opts[1].textContent=pGemini?`Google Gemini（${pGemini.configured?'已設定':'尚未設定'} · 預設 ${pGemini.textModel}）`:'Google Gemini（免費額度文字面試）';
+    if(opts[2]) opts[2].textContent=pOpenAI?`OpenAI（${pOpenAI.configured?'已設定':'尚未設定'} · 預設 ${pOpenAI.textModel}）`:'OpenAI（GPT 文字＋即時語音）';
     const isAi=modeEl.value==='ai';
     providerField.hidden=!isAi;
     const selected=providerEl.value||'auto',resolved=resolveClientProvider(selected);
+    const activeProvider=['gemini','openai'].includes(selected)?selected:resolved;
+    if(modelField&&modelEl) {
+      modelField.hidden=!isAi||!activeProvider;
+      if(activeProvider) {
+        const list=modelsFor(activeProvider);
+        const defaultModel=(activeProvider==='gemini'?pGemini?.textModel:pOpenAI?.textModel)||list[0]||'';
+        const currentVal=preferredModel??(modelEl.value||'auto');
+        modelEl.innerHTML=`<option value="auto">跟隨系統預設（${E(defaultModel)}）</option>`+list.map(m=>`<option value="${E(m)}">${E(MODEL_LABELS[m]||m)}</option>`).join('');
+        modelEl.value=list.includes(currentVal)?currentVal:'auto';
+      }
+    }
+    const chosenModel=activeProvider?(modelEl?.value&&modelEl.value!=='auto'?modelEl.value:(activeProvider==='gemini'?pGemini?.textModel:pOpenAI?.textModel)||modelsFor(activeProvider)[0]):'';
+    const gemFallbackHint=pGemini?.fallbackModels?.length?'（遇限流或 5xx 會自動切換備援模型並提示）':'';
     if(providerNote) {
       if(selected==='gemini') {
         if(pGemini&&!pGemini.configured) providerNote.textContent='後端尚未設定 GEMINI_API_KEY。選擇此項送出時會提示錯誤，請改用其他模式或先設定金鑰。';
-        else if(!health?.realtimeConfigured) providerNote.textContent='使用 Google Gemini 進行文字出題、追問與回饋；即時語音需另外設定 OPENAI_API_KEY，目前可用本機錄音。';
-        else providerNote.textContent='使用 Google Gemini 進行文字面試；即時語音仍由 OpenAI Realtime 提供。';
+        else if(!health?.realtimeConfigured) providerNote.textContent=`將使用 Google Gemini（${chosenModel}）進行文字出題、追問與回饋${gemFallbackHint}；即時語音需另外設定 OPENAI_API_KEY，目前可用本機錄音。`;
+        else providerNote.textContent=`將使用 Google Gemini（${chosenModel}）進行文字面試${gemFallbackHint}；即時語音仍由 OpenAI Realtime 提供。`;
       } else if(selected==='openai') {
         if(pOpenAI&&!pOpenAI.configured) providerNote.textContent='後端尚未設定 OPENAI_API_KEY。選擇此項送出時會提示錯誤，請改用 Gemini 或示範模式。';
-        else providerNote.textContent='使用 OpenAI 進行文字面試與即時語音（WebRTC）。';
+        else providerNote.textContent=`將使用 OpenAI（${chosenModel}）進行文字面試與即時語音（WebRTC）。`;
       } else {
         if(health&&!health.configured) providerNote.textContent='後端尚未設定 OpenAI 或 Gemini 金鑰，AI 模式無法啟動，建議先用示範練習。';
-        else if(resolved==='gemini'&&!health?.realtimeConfigured) providerNote.textContent='目前自動採用 Gemini（文字面試）；即時語音需另設 OPENAI_API_KEY，可用本機錄音。';
-        else if(resolved) providerNote.textContent=`目前自動採用 ${providerLabel(resolved)}（文字：${resolved==='gemini'?pGemini?.textModel:pOpenAI?.textModel}）。`;
+        else if(resolved==='gemini'&&!health?.realtimeConfigured) providerNote.textContent=`目前自動採用 Gemini（${chosenModel}）${gemFallbackHint}；即時語音需另設 OPENAI_API_KEY，可用本機錄音。`;
+        else if(resolved) providerNote.textContent=`目前自動採用 ${providerLabel(resolved)}（${chosenModel}）${resolved==='gemini'?gemFallbackHint:''}。`;
         else providerNote.textContent='自動依後端 .env 的 AI_PROVIDER 與可用金鑰決定供應商。';
       }
     }
@@ -85,10 +119,16 @@ export function createFeatures(h) {
     h.audioURLs.clear();
     for(const r of recordings) { const key=`${r.sessionId}:${r.questionId}:${r.slot||'main'}`;h.audioURLs.set(key,URL.createObjectURL(r.blob)); if(r.slot==='main'||!r.slot)h.audioURLs.set(`${r.sessionId}:${r.questionId}`,h.audioURLs.get(key)); }
   }
+  function notifyFallback(meta) {
+    if (!meta?.fallbackUsed) return;
+    const reason = meta.fallbackReason === 'rate_limit' ? '速率／額度限制' : '上游暫時異常';
+    h.toast(`原模型 ${meta.requestedModel} 遇${reason}，已自動切換為備援模型 ${meta.model} 完成本次回應。`);
+  }
   async function start(profile, seed, id) {
     if(profile.mode!=='ai')return {questions:seed};
-    const result=await interviewRequest({action:'plan',provider:profile.aiProvider||'auto',profile,questions:seed},id);
+    const result=await interviewRequest({action:'plan',provider:profile.aiProvider||'auto',model:profile.aiModel||'auto',profile,questions:seed},id);
     if(!Array.isArray(result.data?.questions)||!result.data.questions.length)throw Error('AI 未提供有效題目，請重試。');
+    notifyFallback(result.meta);
     let questions=result.data.questions;
     if(profile.requireCoding&&!questions.some(question=>question.kind==='coding')) {
       const required=seed.find(question=>question.kind==='coding');
@@ -103,13 +143,14 @@ export function createFeatures(h) {
     if(location.hash==='#setup') {
       const aside=$('.side-summary');
       if(aside&&!$('#practice-mode')) {
-        aside.insertAdjacentHTML('afterbegin',`<label class="field"><span>練習模式</span><select id="practice-mode" name="mode"><option value="demo">示範練習（不呼叫 AI）</option><option value="ai">AI 面試（使用 API 額度）</option></select></label><label class="field" id="ai-provider-field"><span>AI 模型供應商</span><select id="ai-provider" name="aiProvider"><option value="auto"></option><option value="gemini"></option><option value="openai"></option></select><small id="ai-provider-note"></small></label>`);
+        aside.insertAdjacentHTML('afterbegin',`<label class="field"><span>練習模式</span><select id="practice-mode" name="mode"><option value="demo">示範練習（不呼叫 AI）</option><option value="ai">AI 面試（使用 API 額度）</option></select></label><label class="field" id="ai-provider-field"><span>AI 模型供應商</span><select id="ai-provider" name="aiProvider"><option value="auto"></option><option value="gemini"></option><option value="openai"></option></select><small id="ai-provider-note"></small></label><label class="field" id="ai-model-field"><span>使用模型</span><select id="ai-model" name="aiModel"></select></label>`);
         const prof=h.getState().profile;
         $('#practice-mode').value=prof.mode||'demo';
         $('#ai-provider').value=['auto','gemini','openai'].includes(prof.aiProvider)?prof.aiProvider:'auto';
-        $('#practice-mode').addEventListener('change',syncSetupControls);
-        $('#ai-provider').addEventListener('change',syncSetupControls);
-        syncSetupControls();
+        $('#practice-mode').addEventListener('change',()=>syncSetupControls());
+        $('#ai-provider').addEventListener('change',()=>syncSetupControls());
+        $('#ai-model').addEventListener('change',()=>syncSetupControls());
+        syncSetupControls(prof.aiModel||'auto');
       }
     }
     if(location.hash==='#room'&&s?.mode==='ai'&&h.question()?.kind!=='coding') {
@@ -138,8 +179,9 @@ export function createFeatures(h) {
       });
     }
   }
-  function feedbackHTML(r) { const d=r.data;return `<p>${E(d.summary)}</p><h4>回答中做得好的地方</h4>${d.strengths.map(x=>`<p><b>${E(x.point)}</b></p><blockquote>${E(x.evidence)}</blockquote>`).join('')}<h4>可以改善的地方</h4>${d.improvements.map(x=>`<p><b>${E(x.point)}</b>：${E(x.suggestion)}</p><blockquote>${E(x.evidence)}</blockquote>`).join('')}<p class="feedback-note">未評估：${d.unassessed.map(E).join('、')||'無額外項目'}</p><small>${r.meta?.provider?`${E(providerLabel(r.meta.provider))} · `:''}${E(r.meta?.model)} · ${E(r.meta?.generatedAt)} · 程式未實際執行</small>`; }
-  function comparisonHTML(r) {return `<h4>AI 重答比較</h4><p>${E(r.data.summary)}</p>${r.data.changes.map(x=>`<p><b>${E(x.point)}</b><br>原先：${E(x.before)}<br>重答：${E(x.after)}</p>`).join('')}<p>仍可補充：${r.data.remaining.map(E).join('、')||'無額外項目'}</p>`;}
+  function fallbackNoteHTML(meta) { return meta?.fallbackUsed ? `（原 ${E(meta.requestedModel)} 遇限流／異常，已自動切換備援）` : ''; }
+  function feedbackHTML(r) { const d=r.data;return `<p>${E(d.summary)}</p><h4>回答中做得好的地方</h4>${d.strengths.map(x=>`<p><b>${E(x.point)}</b></p><blockquote>${E(x.evidence)}</blockquote>`).join('')}<h4>可以改善的地方</h4>${d.improvements.map(x=>`<p><b>${E(x.point)}</b>：${E(x.suggestion)}</p><blockquote>${E(x.evidence)}</blockquote>`).join('')}<p class="feedback-note">未評估：${d.unassessed.map(E).join('、')||'無額外項目'}</p><small>${r.meta?.provider?`${E(providerLabel(r.meta.provider))} · `:''}${E(r.meta?.model)}${fallbackNoteHTML(r.meta)} · ${E(r.meta?.generatedAt)} · 程式未實際執行</small>`; }
+  function comparisonHTML(r) {return `<h4>AI 重答比較</h4><p>${E(r.data.summary)}</p>${r.data.changes.map(x=>`<p><b>${E(x.point)}</b><br>原先：${E(x.before)}<br>重答：${E(x.after)}</p>`).join('')}<p>仍可補充：${r.data.remaining.map(E).join('、')||'無額外項目'}</p>${r.meta?.model?`<small>${r.meta?.provider?`${E(providerLabel(r.meta.provider))} · `:''}${E(r.meta.model)}${fallbackNoteHTML(r.meta)}</small>`:''}`;}
   async function settings() {
     await refresh();
     const o=health?.providers?.openai,g=health?.providers?.gemini;
@@ -181,14 +223,15 @@ export function createFeatures(h) {
       if(action==='backup-export'){await exportBackup();h.toast('完整備份已下載');return;}
       if(action==='followup'){
         const s=h.current(),q=h.question(),d=h.draft();if(s.paused||d.followupShown)return;if(!d.text.trim())throw Error('請先輸入回答重點。');
-        disconnect();const r=await interviewRequest({action:'followup',provider:s.planMeta?.provider||s.profile?.aiProvider||'auto',profile:s.profile,question:q,answer:d},`${s.id}:${q.id}`);
+        disconnect();const r=await interviewRequest({action:'followup',provider:s.planMeta?.provider||s.profile?.aiProvider||'auto',model:s.profile?.aiModel||'auto',profile:s.profile,question:q,answer:d},`${s.id}:${q.id}`);
         if(h.current()?.id!==s.id||h.question()?.id!==q.id)return;
-        d.followupShown=true;d.followupPrompt=r.data.followup;d.followupMeta=r.meta;h.save();h.render();return;
+        d.followupShown=true;d.followupPrompt=r.data.followup;d.followupMeta=r.meta;h.save();h.render();notifyFallback(r.meta);return;
       }
       if(action==='ai-feedback'||action==='ai-compare'){
         const s=h.selectedReport(),q=s.questions.find(q=>q.id===id),a=s.answers.find(a=>a.questionId===id);if(!a)return;
-        const r=await interviewRequest({action:action==='ai-feedback'?'feedback':'compare',provider:reportProvider(s),profile:s.profile,question:q,answer:action==='ai-feedback'?a:{text:a.retakeText,code:a.retakeCode,followupText:''},...(action==='ai-compare'?{previousAnswer:a}:{})},`${s.id}:${id}`);
-        a[action==='ai-feedback'?'aiFeedback':'aiComparison']=r;h.save();h.render();return;
+        const chosenProvider=reportProvider(s);
+        const r=await interviewRequest({action:action==='ai-feedback'?'feedback':'compare',provider:chosenProvider,model:reportModel(s,chosenProvider),profile:s.profile,question:q,answer:action==='ai-feedback'?a:{text:a.retakeText,code:a.retakeCode,followupText:''},...(action==='ai-compare'?{previousAnswer:a}:{})},`${s.id}:${id}`);
+        a[action==='ai-feedback'?'aiFeedback':'aiComparison']=r;h.save();h.render();notifyFallback(r.meta);return;
       }
       if(action==='voice-connect'){
         const s=h.current(),q=h.question(),d=h.draft();if(!s||s.paused)return;await disconnect();await h.stopMic();

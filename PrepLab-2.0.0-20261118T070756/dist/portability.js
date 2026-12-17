@@ -44,6 +44,7 @@ function profile(value) {
     if (value[key] !== undefined) text(value[key], `面試背景 ${key}`, key === 'resume' || key === 'jd' ? 30000 : 300);
   }
   if (value.aiProvider !== undefined && !['auto', 'openai', 'gemini'].includes(value.aiProvider)) fail('AI 供應商格式不正確。');
+  if (value.aiModel !== undefined) text(value.aiModel, 'AI 模型', 100);
   if (value.count !== undefined && (!Number.isInteger(value.count) || value.count < 1 || value.count > 100)) fail('練習題數格式不正確。');
 }
 function question(value) {

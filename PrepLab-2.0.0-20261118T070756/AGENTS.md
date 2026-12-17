@@ -11,7 +11,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 ## 1. Living Status（即時進度看板）
 - **最後更新**：`2026-12-17`
 - **環境與測試基線**：
-  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `53/53` 通過（含 OpenAI／Gemini 雙供應商、Gemini schema 去上限、5xx 重試與備援模型切換、C/C++ 起始碼保護、備份安全欄位與即時語音 mock 驗證）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收（各 3 組範例全通過）。
+  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `55/55` 通過（含 OpenAI／Gemini 雙供應商、白名單模型切換、Gemini schema 去上限、5xx 重試與預設內建備援提示、C/C++ 起始碼保護、備份安全欄位與即時語音 mock 驗證）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收（各 3 組範例全通過）。
   - 備註：Windows Git checkout 換行符轉換會使舊版 `HANDOFF-MANIFEST.json` 的 `verify:handoff` 報雜湊不符（如 `dist/ai-client.js`），此屬預期；交付打包前重新執行 `npm run handoff` 即可。
 - **接手後四步驟進度（未經同意不可跳步）**：
   - [ ] **1｜設定服務**：已設定本地 `.env` 的 `GEMINI_API_KEY`（未驗證 OpenAI 金鑰），預設 Gemini 模型改為 `gemini-3.5-flash-lite`（需在本機 `.env` 一併更新 `GEMINI_TEXT_MODEL`）；`OPENAI_API_KEY` 待補或確認僅走文字模式。
@@ -37,9 +37,9 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
   - `2026-12-09`：題目管理篩選改成「題型」與「難度」兩組按鈕（各含全部選項），點選後即時列出符合條件的題目；排列方式下拉與清除條件維持原控制。題庫卡片和題目預覽文字各放大一號。已在目前開啟的網站驗收：程式挑戰顯示 3 題，合併進階條件後顯示 1 題，清除條件恢復 25 題；程式題預覽內容正常。`node --check dist/app.js`、`git diff --check` 通過；未呼叫 GPT API。
   - `2026-12-09`：調整題目預覽資訊順序，題名移到標籤上方並再放大一號；題目卡片整行可點擊或以鍵盤 Enter／空白鍵開啟預覽，移除冗餘的預覽按鈕，編輯／刪除仍各自操作。已在目前開啟的網站驗收：點擊卡片題幹區開啟正確題目預覽，題名在標籤上方且字級較大；編輯按鈕開啟編輯表單後取消，未保存或修改題庫。`node --check dist/app.js`、`git diff --check` 通過。
   - `2026-12-15`：文字面試擴充支援雙供應商（OpenAI Responses + Google AI Studio Gemini `generateContent`），`.env.example` 新增 `GEMINI_API_KEY`、`GEMINI_TEXT_MODEL=gemini-2.5-flash`、`AI_PROVIDER=auto`；網頁「練習設定」可手動切換 `auto`／`gemini`／`openai`。採方案 A：即時語音維持 OpenAI Realtime（未設 `OPENAI_API_KEY` 時誠實提示不啟用）。離線測試擴充至 `49/49` 通過；本次皆為離線 mock 測試，尚未以真實金鑰呼叫 OpenAI 或 Gemini API。
-  - `2026-12-17`：補齊 3 題程式挑戰的 C／C++ 起始碼並修正報告 Markdown 匯出語言標籤；`server/api.mjs` 與 `.env.example` 新增 Gemini 5xx 自動重試 1 次、`GEMINI_FALLBACK_MODELS`（429／5xx 備援切換）與 `plan` C／C++ 起始碼保護，離線測試擴充至 `53/53` 通過。
+  - `2026-12-17`：補齊 3 題程式挑戰的 C／C++ 起始碼並修正報告 Markdown 匯出語言標籤；`server/api.mjs` 與 `.env.example` 新增 Gemini 5xx 自動重試 1 次、預設內建自動備援模型切換（可用 `GEMINI_FALLBACK_MODELS=none` 關閉）與前端明確切換提示、以及 `plan` C／C++ 起始碼保護；練習設定新增依供應商區分的白名單模型選單（如 `gemini-3.1-flash-lite`、`gpt-4.1-mini` 等），離線測試擴充至 `55/55` 通過。
 - **近期變更紀錄**：
-  - `2026-12-17`：完成首次真實 Gemini 端對端實測，並補上 5xx 重試、`GEMINI_FALLBACK_MODELS`、3 題 C／C++ 起始碼、`plan` 起始碼保護與匯出語言修正。
+  - `2026-12-17`：新增按供應商區分的白名單模型選單與預設內建 Gemini 自動備援（含前端切換提示），並完成首次真實 Gemini 端對端實測、5xx 重試、3 題 C／C++ 起始碼、`plan` 起始碼保護與匯出語言修正。
   - `2026-12-15`：新增 Gemini 文字面試雙供應商支援與前端切換介面，維持零依賴與 OpenAI-only 語音邊界。
   - `2026-11-22`：建立雙層 `AGENTS.md` 工作基準與 `update-agents-md` / `handoff-acceptance` Skills。
 
@@ -66,7 +66,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - **機密保護**：絕不將 `.env`、真實 `OPENAI_API_KEY`（`sk-...`）或個人敏感資料寫入程式碼、文件、commit 或交接壓縮包。
 
 ## 4. 驗證與交付規則（Definition of Done）
-- **測試基線**：目前離線測試 `npm test` 為 `53/53` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
+- **測試基線**：目前離線測試 `npm test` 為 `55/55` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
 - **人工／瀏覽器驗證**：執行 `npm start` 開啟 `http://127.0.0.1:4173`（Windows 亦可雙擊 `start-windows.cmd`）。
 - **交付下一位前**：執行 `npm run handoff` 產生新版 ZIP 與 `HANDOFF-MANIFEST.json`，並對新產出的 `releases/` 內容執行 `npm run verify:handoff` 確認雜湊一致。
 

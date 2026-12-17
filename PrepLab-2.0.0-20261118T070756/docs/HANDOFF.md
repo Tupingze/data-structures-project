@@ -32,7 +32,7 @@ npm start
 
 ## 金鑰稍後設定
 
-複製 `.env.example` 成 `.env`。依需求填入 `OPENAI_API_KEY` 與／或 `GEMINI_API_KEY`（Google AI Studio）後重啟；可用 `AI_PROVIDER=auto|openai|gemini` 設定預設文字供應商，網頁「練習設定」也可手動切換。預設文字模型為 OpenAI `gpt-4.1`、Gemini `gemini-3.5-flash-lite`（可選填 `GEMINI_FALLBACK_MODELS` 作為 429／持續 5xx 備援模型清單，失敗時會誠實記錄實際回應模型）；即時語音 `gpt-realtime`、逐字稿 `gpt-4o-mini-transcribe`（僅 OpenAI 支援即時語音，未設 `OPENAI_API_KEY` 時可用本機錄音與文字面試）。皆可透過環境變數修改，需帳戶有相應權限。金鑰存在不表示額度或模型可用。設定後依 DEMO.md 做短文字和語音實測。
+複製 `.env.example` 成 `.env`。依需求填入 `OPENAI_API_KEY` 與／或 `GEMINI_API_KEY`（Google AI Studio）後重啟；可用 `AI_PROVIDER=auto|openai|gemini` 設定預設文字供應商，網頁「練習設定」也可手動切換。預設文字模型為 OpenAI `gpt-4.1`、Gemini `gemini-3.5-flash-lite`（未設 `GEMINI_FALLBACK_MODELS` 時後端預設啟用內建備援模型清單，遇 `429`／持續 `5xx` 會自動切換並於前端明確提示實際模型與切換原因；設 `GEMINI_FALLBACK_MODELS=none` 可關閉）；即時語音 `gpt-realtime`、逐字稿 `gpt-4o-mini-transcribe`（僅 OpenAI 支援即時語音，未設 `OPENAI_API_KEY` 時可用本機錄音與文字面試）。皆可透過環境變數修改，需帳戶有相應權限。金鑰存在不表示額度或模型可用。設定後依 DEMO.md 做短文字和語音實測。
 
 對外監聽需設定 `APP_ACCESS_TOKEN`，使用者將此存取碼填入網頁。本機預設只聽 `127.0.0.1`。正式對外服務需 HTTPS；目前沒有註冊登入、多租戶隔離或持久化全域用量管理，不宜直接當公開商用服務。
 

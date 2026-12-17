@@ -9,6 +9,7 @@ export const DEFAULT_PROFILE = {
   count: 3,
   requireCoding: false,
   aiProvider: 'auto',
+  aiModel: 'auto',
   resume: '',
   jd: '以聯發科公開系統軟體職缺為情境參考：C／C++ 程式設計、作業系統、多執行緒、平台驗證與問題分析。以下題目由本專案設計，並非聯發科真實題庫或內部評分標準。',
 };

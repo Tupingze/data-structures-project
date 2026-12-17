@@ -76,8 +76,8 @@ test('health discloses dual-provider status and realtime availability without le
   assert.equal(health.textModel,'gemini-3.5-flash-lite');
   assert.equal(health.realtimeConfigured,true);
   assert.deepEqual(health.providers,{
-    openai:{configured:true,textModel:'gpt-4.1',realtimeModel:'gpt-realtime',voiceSupported:true},
-    gemini:{configured:true,textModel:'gemini-3.5-flash-lite',fallbackModels:[],voiceSupported:false},
+    openai:{configured:true,textModel:'gpt-4.1',models:['gpt-4.1','gpt-4.1-mini'],realtimeModel:'gpt-realtime',voiceSupported:true},
+    gemini:{configured:true,textModel:'gemini-3.5-flash-lite',fallbackModels:['gemini-3.1-flash-lite','gemini-3.5-flash'],models:['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.5-flash'],voiceSupported:false},
   });
 });
 
@@ -234,7 +234,42 @@ test('Gemini switches to GEMINI_FALLBACK_MODELS on 429 or persistent 5xx and rep
   assert.equal(res5xx.status,200);
   assert.equal(primaryHits,2);
   assert.equal(fallbackHits,1);
-  assert.equal((await res5xx.json()).meta.model,'gemini-3.1-flash-lite');
+  const data5xx=await res5xx.json();
+  assert.equal(data5xx.meta.model,'gemini-3.1-flash-lite');
+  assert.equal(data5xx.meta.fallbackUsed,true);
+  assert.equal(data5xx.meta.requestedModel,'gemini-3.5-flash-lite');
+  assert.equal(data5xx.meta.fallbackReason,'upstream_error');
+});
+
+test('Gemini enables built-in fallback by default with notification metadata, and supports GEMINI_FALLBACK_MODELS=none',async()=>{
+  const seen=[];
+  const defaultApi=createApiHandler({
+    env:{GEMINI_API_KEY:'fake-gemini-key'},
+    sleepImpl:async()=>{},
+    fetchImpl:async(url)=>{
+      seen.push(url);
+      if(url.includes('gemini-3.5-flash-lite'))return new Response('rate limit',{status:429});
+      return geminiResponse({followup:'預設內建備援成功'});
+    },
+  });
+  const res=await defaultApi(request({...body,requestId:'gem-default-fb'}));
+  assert.equal(res.status,200);
+  const out=await res.json();
+  assert.equal(out.meta.model,'gemini-3.1-flash-lite');
+  assert.equal(out.meta.fallbackUsed,true);
+  assert.equal(out.meta.requestedModel,'gemini-3.5-flash-lite');
+  assert.equal(out.meta.fallbackReason,'rate_limit');
+  assert.equal(seen.length,2);
+
+  let noFbCalls=0;
+  const noFbApi=createApiHandler({
+    env:{GEMINI_API_KEY:'fake-gemini-key',GEMINI_FALLBACK_MODELS:'none'},
+    sleepImpl:async()=>{},
+    fetchImpl:async()=>{noFbCalls++;return new Response('rate limit',{status:429});},
+  });
+  const limited=await noFbApi(request({...body,requestId:'gem-no-fb'}));
+  assert.equal(limited.status,429);
+  assert.equal(noFbCalls,1);
 });
 
 test('plan repairs malformed C/C++ preprocessor directives and restores full seed starterCode',async()=>{
@@ -264,4 +299,37 @@ test('plan repairs malformed C/C++ preprocessor directives and restores full see
   assert.equal(out.data.questions[0].starterCode.cpp,seedCoding.starterCode.cpp);
   assert.ok(out.data.questions[1].starterCode.c.startsWith('#include <stdio.h>'));
   assert.ok(out.data.questions[1].starterCode.cpp.startsWith('#include <iostream>'));
+});
+
+test('allowlisted model selection routes correctly, rejects unlisted models, and detects model conflicts',async()=>{
+  const seen=[];
+  const dual=createApiHandler({
+    env:{OPENAI_API_KEY:'oai-k',GEMINI_API_KEY:'gem-k'},
+    fetchImpl:async(url,options)=>{
+      seen.push({url,body:JSON.parse(options.body)});
+      return url.includes('generativelanguage.googleapis.com')
+        ? geminiResponse({followup:'Gemini lite'})
+        : responseData({followup:'OpenAI mini'});
+    },
+  });
+
+  const gemRes=await dual(request({...body,requestId:'model-gem',provider:'gemini',model:'gemini-3.1-flash-lite'}));
+  assert.equal(gemRes.status,200);
+  assert.equal((await gemRes.json()).meta.model,'gemini-3.1-flash-lite');
+  assert.ok(seen[0].url.includes('models/gemini-3.1-flash-lite:generateContent'));
+
+  const oaiRes=await dual(request({ ...body,requestId:'model-oai',provider:'openai',model:'gpt-4.1-mini' }));
+  assert.equal(oaiRes.status,200);
+  assert.equal((await oaiRes.json()).meta.model,'gpt-4.1-mini');
+  assert.equal(seen[1].body.model,'gpt-4.1-mini');
+
+  const conflictRes=await dual(request({ ...body,requestId:'model-oai',provider:'openai',model:'gpt-4.1' }));
+  assert.equal(conflictRes.status,409);assert.equal((await conflictRes.json()).error.code,'REQUEST_CONFLICT');
+
+  const beforeCalls=seen.length;
+  const badModel=await dual(request({ ...body,requestId:'model-bad',provider:'gemini',model:'gemini-2.5-pro-ultra-fake' }));
+  assert.equal(badModel.status,400);assert.equal((await badModel.json()).error.code,'INVALID_INPUT');
+  const mismatch=await dual(request({ ...body,requestId:'model-mismatch',provider:'gemini',model:'gpt-4.1-mini' }));
+  assert.equal(mismatch.status,400);assert.equal((await mismatch.json()).error.code,'INVALID_INPUT');
+  assert.equal(seen.length,beforeCalls);
 });
