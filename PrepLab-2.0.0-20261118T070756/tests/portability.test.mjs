@@ -28,3 +28,13 @@ test('shared question import validation preserves extensions and rejects unsafe 
   for(const patch of [{id:'__proto__'},{title:''},{checks:[{label:'x',keywords:[12]}]},{level:'unsupported'}])assert.throws(()=>validateQuestion({...q,...patch}));
   assert.throws(()=>validateQuestion(JSON.parse('{"__proto__":{},"id":"q"}')),/不安全/);
 });
+test('geminiApiKey is rejected as secret, and aiProvider and meta.provider roundtrip safely',async()=>{
+  const secretState=fixture();secretState.geminiApiKey='secret';assert.throws(()=>validateState(secretState),/憑證/);
+  const invalidProvider=fixture();invalidProvider.profile.aiProvider='other';assert.throws(()=>validateState(invalidProvider),/供應商/);
+  for(const aiProvider of ['auto','openai','gemini']){
+    const s=fixture();s.profile.aiProvider=aiProvider;s.history[0].answers[0].aiFeedback.meta.provider=aiProvider==='auto'?'gemini':aiProvider;
+    const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+    assert.equal(parsed.state.profile.aiProvider,aiProvider);
+    assert.equal(parsed.state.history[0].answers[0].aiFeedback.meta.provider,aiProvider==='auto'?'gemini':aiProvider);
+  }
+});

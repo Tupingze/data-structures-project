@@ -28,7 +28,7 @@ export async function apiRequest(path, body, { timeout = 65000, signal } = {}) {
     catch { throw new Error('後端沒有回傳可讀取的資料。請確認已啟動完整伺服器。'); }
     if (!response.ok) {
       const fallback = response.status === 401 ? '需要網站存取碼，請在資料與連線設定輸入。'
-        : response.status === 503 ? '後端尚未設定 OPENAI_API_KEY。請由管理者完成設定，或選擇示範模式。'
+        : response.status === 503 ? '後端尚未設定 AI API 金鑰（OpenAI 或 Gemini）。請由管理者完成設定，或選擇示範模式。'
         : response.status === 429 ? '目前使用量已達限制，請稍後重試。' : 'AI 請求失敗，已保留你的回答，請重試。';
       throw new Error(result.error?.message || (typeof result.error === 'string' ? result.error : '') || fallback);
     }

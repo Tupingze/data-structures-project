@@ -2,9 +2,9 @@
 
 ## 資料流
 
-文字：瀏覽器 → 同來源 `/api/interview` → OpenAI Responses → 結構化結果與引用驗證 → 瀏覽器保存。
+文字：瀏覽器 → 同來源 `/api/interview`（依 `provider` 與後端設定選擇 OpenAI Responses 或 Google Gemini `generateContent`）→ 結構化結果與引用驗證 → 瀏覽器保存。
 
-語音：瀏覽器 → `/api/realtime-token` 短效憑證 → WebRTC 直連 OpenAI → 音訊／逐字稿事件。正式金鑰只在後端。手動結束主回答後產生一次追問；追問回答結束後不再出題。
+語音：瀏覽器 → `/api/realtime-token` 短效憑證 → WebRTC 直連 OpenAI → 音訊／逐字稿事件。正式金鑰只在後端，即時語音僅支援 OpenAI Realtime（未設定 `OPENAI_API_KEY` 時誠實提示不啟用）。手動結束主回答後產生一次追問；追問回答結束後不再出題。
 
 備份：localStorage 狀態 + IndexedDB 錄音 → 版本化 JSON／base64 + SHA-256 → 新裝置驗證還原。沒有 RAG、向量資料庫或伺服器使用者資料庫。
 
@@ -30,9 +30,9 @@
 
 ## API
 
-`GET /api/health`：configured、textModel、realtimeModel、authRequired、version。configured 只表示有金鑰，沒有連線驗證。
+`GET /api/health`：configured、defaultProvider、textModel、realtimeModel、realtimeConfigured、providers（含 openai／gemini 各自設定狀態與模型）、authRequired、version。configured 只表示至少有一組金鑰，沒有連線驗證。
 
-`POST /api/interview`：`{action,requestId,profile,questions?,question?,answer?,previousAnswer?}`。回答為 text／code／followupText。回傳 `{data,meta}`，meta 含 model、promptVersion、usage、generatedAt。
+`POST /api/interview`：`{action,provider?,requestId,profile,questions?,question?,answer?,previousAnswer?}`。`provider` 可為 `auto`、`openai`、`gemini`（預設 `auto`，由後端 `AI_PROVIDER` 與可用金鑰決定）。回答為 text／code／followupText。回傳 `{data,meta}`，meta 含 provider、model、promptVersion、usage、generatedAt。
 
 - plan：data.questions，同題庫格式，最多 5 題。
 - followup：data.followup。
@@ -41,7 +41,7 @@
 
 `POST /api/realtime-token`：`{requestId,profile,question}` → `{value,expiresAt,model}`；value 只供當次 WebRTC。
 
-錯誤為 `{error:{code,message}}` 及適當 HTTP 狀態。Responses 使用 store:false、嚴格 JSON schema，引用證據須來自提供的回答，否則拒絕展示。引用檢查不保證技術正確性。
+錯誤為 `{error:{code,message}}` 及適當 HTTP 狀態。OpenAI Responses 使用 store:false + 嚴格 JSON schema，Gemini 使用 `generateContent` + `responseJsonSchema`；兩者皆驗證欄位及引用證據須來自提供的回答，否則拒絕展示。引用檢查不保證技術正確性。
 
 ## 狀態與錯誤邊界
 

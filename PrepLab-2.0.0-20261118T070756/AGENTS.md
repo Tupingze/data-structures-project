@@ -9,17 +9,20 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - `docs/DEMO.md`（無金鑰／真金鑰 Demo 步驟與驗收清單）
 
 ## 1. Living Status（即時進度看板）
-- **最後更新**：`2026-12-09`
+- **最後更新**：`2026-12-17`
 - **環境與測試基線**：
-  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `44/44` 通過；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收（各 3 組範例全通過）。
+  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `53/53` 通過（含 OpenAI／Gemini 雙供應商、Gemini schema 去上限、5xx 重試與備援模型切換、C/C++ 起始碼保護、備份安全欄位與即時語音 mock 驗證）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收（各 3 組範例全通過）。
   - 備註：Windows Git checkout 換行符轉換會使舊版 `HANDOFF-MANIFEST.json` 的 `verify:handoff` 報雜湊不符（如 `dist/ai-client.js`），此屬預期；交付打包前重新執行 `npm run handoff` 即可。
 - **接手後四步驟進度（未經同意不可跳步）**：
-  - [ ] **1｜設定服務**：由 `.env.example` 複製 `.env`，填入 `OPENAI_API_KEY` 並重啟；確認額度與模型權限。
-  - [ ] **2｜實測文字面試**：完成「出題 → 回答 → 追問 → 回饋 → 重答比較」，核對引文與技術內容，測試斷線／額度不足，記錄延遲與費用。
-  - [ ] **3｜實測語音**：使用真實麥克風驗證收音、播音、逐字稿、一次追問、換題與錄音保存；檢查拒絕權限、斷線與重連。
+  - [ ] **1｜設定服務**：已設定本地 `.env` 的 `GEMINI_API_KEY`（未驗證 OpenAI 金鑰），預設 Gemini 模型改為 `gemini-3.5-flash-lite`（需在本機 `.env` 一併更新 `GEMINI_TEXT_MODEL`）；`OPENAI_API_KEY` 待補或確認僅走文字模式。
+  - [ ] **2｜實測文字面試**：已在 Gemini `gemini-3.5-flash-lite` 跑通「出題 → 回答 → 追問 → 回饋 → 重答比較」（引文與技術內容皆核對正確），發現兩項待改善問題；尚未測試斷線／額度不足邊界與 OpenAI 金鑰。
+  - [ ] **3｜實測語音**：使用真實麥克風驗證收音、播音、逐字稿、一次追問、換題與錄音保存；檢查拒絕權限、斷線與重連（尚未有 `OPENAI_API_KEY`，目前僅確認介面誠實停用）。
   - [ ] **4｜調整並完成 Demo**：依教授要求調整職務題目、難度與回饋標準；以真實帳戶完整跑一次 Demo，整理限制與三位組員實際貢獻。
 - **實測數據與已知問題**：
-  - 尚未進行真金鑰實測（待步驟 2–3 填入延遲、費用、誤字與 Bug 紀錄）。
+  - **`2026-12-17` Gemini 真實文字實測（`gemini-3.5-flash-lite`，免費層，虛構資料）**：
+    - 用量與延遲：`plan`（3,165 tokens，約 3–5s）、`followup`（837／724 tokens，約 2–4s）、`feedback`（1,288 tokens，約 2–4s）、`compare`（1,405 tokens，約 2–5s）。費用為 \$0（Google AI Studio 免費層）。`feedback` 與 `compare` 引文 100% 逐字對應回答原文；程式題 Python 3 組範例測資通過，語音面板誠實顯示僅支援 OpenAI 並停用。
+    - 修復的問題：(1) Google AI Studio 對新用戶停用 `gemini-2.5-flash`（404 `PROVIDER_ACCESS`），預設改為 `gemini-3.5-flash-lite`；(2) `schemas.plan` 含 `maxLength`／`maxItems` 觸發 Gemini `responseJsonSchema` 400 狀態機上限，改以 `geminiSchema()` 移除上限欄位後送出（後端 `validateOutput` 仍嚴格檢查）。
+    - 已知與後續修復：(1) 7 次呼叫中有 2 次偶發 `502 PROVIDER_ERROR`（Q2 `feedback` 與 Q3 首次 `compare`，相同 payload 重試 `compare` 即成功）——已於 `server/api.mjs` 補上 Gemini 5xx 自動重試 1 次與 `GEMINI_FALLBACK_MODELS` 備援模型支援，並區分上游 400／5xx 錯誤提示；(2) Gemini `plan` 生成的 C++ 起始碼將 `#include <iostream>` 誤寫為 `#iostream` 導致 `clang22` 編譯失敗，且 C 起始碼僅為空 `main()` 缺讀寫框架——已補齊 3 題程式挑戰的 C／C++ 完整起始碼、強化 `plan` 起始碼保護（`repairPlannedCodingStarters`），並修正 Markdown 匯出語言標籤。
   - **近期工作狀態**：
   - `2026-11-27`：程式挑戰整合為共同題庫題型，提供 Python/C/C++ 編輯、執行與範例測資介面，透過後端連接管理者設定的私有 Judge0 runner；版本和執行紀錄可回顧。當時未設定或實測 runner，未呼叫 GPT API。
   - `2026-12-08`：重跑離線測試發現空白回答欄位判斷與 C++ runner 語言名稱比對問題，已修正；擴充題庫及三語言 runner mock 驗證後 `46/46` 通過。真實 Judge0 runner 和 GPT API 均未連線驗證；本機伺服器啟動成功，但 HTTP 健康檢查受限於執行環境。
@@ -33,13 +36,17 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
   - `2026-12-09`：題目管理新增預覽、題目類型／難度／是否含程式情境／是否為編寫程式題的多條件篩選，以及依難度或程式情境排序；預覽可查看題名、題幹、程式碼及程式題範例測資。已在目前開啟的本機網站手動驗收：25 題正常顯示，程式挑戰篩選為 3 題、進階程式挑戰為 1 題，無程式情境交集正確顯示 0 筆及空狀態；難度與程式情境兩種排序均確認有效，清除篩選可還原原始順序。程式題預覽包含題名、題幹、Python 起始碼和範例測資。`node --check dist/app.js`、`git diff --check` 通過；未呼叫 GPT API。
   - `2026-12-09`：題目管理篩選改成「題型」與「難度」兩組按鈕（各含全部選項），點選後即時列出符合條件的題目；排列方式下拉與清除條件維持原控制。題庫卡片和題目預覽文字各放大一號。已在目前開啟的網站驗收：程式挑戰顯示 3 題，合併進階條件後顯示 1 題，清除條件恢復 25 題；程式題預覽內容正常。`node --check dist/app.js`、`git diff --check` 通過；未呼叫 GPT API。
   - `2026-12-09`：調整題目預覽資訊順序，題名移到標籤上方並再放大一號；題目卡片整行可點擊或以鍵盤 Enter／空白鍵開啟預覽，移除冗餘的預覽按鈕，編輯／刪除仍各自操作。已在目前開啟的網站驗收：點擊卡片題幹區開啟正確題目預覽，題名在標籤上方且字級較大；編輯按鈕開啟編輯表單後取消，未保存或修改題庫。`node --check dist/app.js`、`git diff --check` 通過。
+  - `2026-12-15`：文字面試擴充支援雙供應商（OpenAI Responses + Google AI Studio Gemini `generateContent`），`.env.example` 新增 `GEMINI_API_KEY`、`GEMINI_TEXT_MODEL=gemini-2.5-flash`、`AI_PROVIDER=auto`；網頁「練習設定」可手動切換 `auto`／`gemini`／`openai`。採方案 A：即時語音維持 OpenAI Realtime（未設 `OPENAI_API_KEY` 時誠實提示不啟用）。離線測試擴充至 `49/49` 通過；本次皆為離線 mock 測試，尚未以真實金鑰呼叫 OpenAI 或 Gemini API。
+  - `2026-12-17`：補齊 3 題程式挑戰的 C／C++ 起始碼並修正報告 Markdown 匯出語言標籤；`server/api.mjs` 與 `.env.example` 新增 Gemini 5xx 自動重試 1 次、`GEMINI_FALLBACK_MODELS`（429／5xx 備援切換）與 `plan` C／C++ 起始碼保護，離線測試擴充至 `53/53` 通過。
 - **近期變更紀錄**：
+  - `2026-12-17`：完成首次真實 Gemini 端對端實測，並補上 5xx 重試、`GEMINI_FALLBACK_MODELS`、3 題 C／C++ 起始碼、`plan` 起始碼保護與匯出語言修正。
+  - `2026-12-15`：新增 Gemini 文字面試雙供應商支援與前端切換介面，維持零依賴與 OpenAI-only 語音邊界。
   - `2026-11-22`：建立雙層 `AGENTS.md` 工作基準與 `update-agents-md` / `handoff-acceptance` Skills。
 
 ## 2. 技術架構與關鍵不變量（不可破壞）
 - **零依賴架構**：純 Node.js 22+ 原生 ESM，**不需要 `npm install`**，未經同意不得引入第三方 npm 套件或前端打包工具。
-- **預設模型與存取碼**：文字 `gpt-4.1`、語音 `gpt-realtime`、逐字稿 `gpt-4o-mini-transcribe`（皆可透過 `.env` 覆蓋）。對外監聽需設 `APP_ACCESS_TOKEN`；**網頁存取碼是 `APP_ACCESS_TOKEN`，不是 OpenAI 金鑰**。
-- **AI 契約與誠實原則**：Responses API 採 `store: false` + 嚴格 JSON schema，引文必須出自使用者回答原文；**API 失敗、斷線或額度不足時，絕不可偷偷降級或偽裝成假 AI 結果**。示範模式的關鍵詞檢查不可宣稱為 AI 評分。
+- **預設模型與存取碼**：文字支援雙供應商（OpenAI `gpt-4.1`、Gemini `gemini-3.5-flash-lite`，預設由 `AI_PROVIDER=auto` 與可用金鑰決定，並可於網頁設定頁手動切換），語音 `gpt-realtime`、逐字稿 `gpt-4o-mini-transcribe`（即時語音僅支援 OpenAI，皆可透過 `.env` 覆蓋）。對外監聽需設 `APP_ACCESS_TOKEN`；**網頁存取碼是 `APP_ACCESS_TOKEN`，不是 OpenAI 或 Gemini 金鑰**。
+- **AI 契約與誠實原則**：OpenAI Responses 採 `store: false` + 嚴格 JSON schema，Gemini 採 `generateContent` + `responseJsonSchema`，兩者皆驗證欄位及引文出自使用者回答原文；**API 失敗、斷線、缺金鑰或額度不足時，絕不可偷偷降級、切換未設定供應商或偽裝成假 AI 結果**。示範模式的關鍵詞檢查不可宣稱為 AI 評分。
 - **語音模式邊界**：正式金鑰只留在後端，透過 `POST /api/realtime-token` 發短效憑證供瀏覽器 WebRTC 直連；每題手動結束主回答後最多產生一次追問。
 - **資料與備份相容性**：`localStorage` key 為 `preplab.v1`（保留舊 key 相容），備份 `formatVersion=1`、`appVersion=2.0.0`。修改題庫（`dist/domain.js` 或題庫管理）**不得修改歷史場次**。
 - **三人分工對照**：
@@ -59,7 +66,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - **機密保護**：絕不將 `.env`、真實 `OPENAI_API_KEY`（`sk-...`）或個人敏感資料寫入程式碼、文件、commit 或交接壓縮包。
 
 ## 4. 驗證與交付規則（Definition of Done）
-- **測試基線**：目前離線測試 `npm test` 為 `44/44` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
+- **測試基線**：目前離線測試 `npm test` 為 `53/53` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
 - **人工／瀏覽器驗證**：執行 `npm start` 開啟 `http://127.0.0.1:4173`（Windows 亦可雙擊 `start-windows.cmd`）。
 - **交付下一位前**：執行 `npm run handoff` 產生新版 ZIP 與 `HANDOFF-MANIFEST.json`，並對新產出的 `releases/` 內容執行 `npm run verify:handoff` 確認雜湊一致。
 

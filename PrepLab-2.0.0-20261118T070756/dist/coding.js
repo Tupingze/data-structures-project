@@ -8,7 +8,9 @@ export const CODING_CHALLENGES = [
     "prompt": "給定整數陣列 values 和整數 target，請找出兩個不同位置的元素，使它們的總和等於 target。回傳這兩個位置。假設恰好有一組答案，且同一個元素不能使用兩次。",
     "code": "import sys\n\ndef two_sum(values, target):\n    # TODO: 回傳兩個答案的位置\n    return [-1, -1]\n\ndata = list(map(int, sys.stdin.buffer.read().split()))\nif data:\n    n, target = data[0], data[1]\n    answer = two_sum(data[2:2 + n], target)\n    print(*answer)\n",
     "starterCode": {
-      "python": "import sys\n\ndef two_sum(values, target):\n    # TODO: 回傳兩個答案的位置\n    return [-1, -1]\n\ndata = list(map(int, sys.stdin.buffer.read().split()))\nif data:\n    n, target = data[0], data[1]\n    answer = two_sum(data[2:2 + n], target)\n    print(*answer)\n"
+      "python": "import sys\n\ndef two_sum(values, target):\n    # TODO: 回傳兩個答案的位置\n    return [-1, -1]\n\ndata = list(map(int, sys.stdin.buffer.read().split()))\nif data:\n    n, target = data[0], data[1]\n    answer = two_sum(data[2:2 + n], target)\n    print(*answer)\n",
+      "c": "#include <stdio.h>\n#include <stdlib.h>\n\nvoid two_sum(const int* values, int n, int target, int* out_a, int* out_b) {\n    // TODO: 找出總和等於 target 的兩個索引，寫入 *out_a 與 *out_b\n    *out_a = -1;\n    *out_b = -1;\n}\n\nint main(void) {\n    int n, target;\n    if (scanf(\"%d %d\", &n, &target) != 2 || n <= 0) return 0;\n    int* values = (int*)malloc((size_t)n * sizeof(int));\n    if (!values) return 1;\n    for (int i = 0; i < n; ++i) {\n        if (scanf(\"%d\", &values[i]) != 1) values[i] = 0;\n    }\n    int a = -1, b = -1;\n    two_sum(values, n, target, &a, &b);\n    printf(\"%d %d\\n\", a, b);\n    free(values);\n    return 0;\n}\n",
+      "cpp": "#include <iostream>\n#include <utility>\n#include <vector>\nusing namespace std;\n\npair<int, int> twoSum(const vector<int>& values, int target) {\n    // TODO: 回傳兩個答案的位置\n    return {-1, -1};\n}\n\nint main() {\n    int n, target;\n    if (!(cin >> n >> target) || n <= 0) return 0;\n    vector<int> values(n);\n    for (int i = 0; i < n; ++i) cin >> values[i];\n    auto ans = twoSum(values, target);\n    cout << ans.first << \" \" << ans.second << \"\\n\";\n    return 0;\n}\n"
     },
     "followup": "你會如何說明這個解法的時間與空間複雜度？",
     "hint": "先想想：走訪目前元素時，能否快速知道「還缺多少」以及它是否已經出現？",
@@ -80,7 +82,9 @@ export const CODING_CHALLENGES = [
     "prompt": "給定只包含 ()、[]、{} 的字串 s，判斷括號是否依正確順序成對閉合。空字串視為有效。",
     "code": "import sys\n\ndef is_valid(s):\n    # TODO: 判斷括號是否正確配對\n    return False\n\ns = sys.stdin.readline().rstrip(\"\\r\\n\")\nprint(\"true\" if is_valid(s) else \"false\")\n",
     "starterCode": {
-      "python": "import sys\n\ndef is_valid(s):\n    # TODO: 判斷括號是否正確配對\n    return False\n\ns = sys.stdin.readline().rstrip(\"\\r\\n\")\nprint(\"true\" if is_valid(s) else \"false\")\n"
+      "python": "import sys\n\ndef is_valid(s):\n    # TODO: 判斷括號是否正確配對\n    return False\n\ns = sys.stdin.readline().rstrip(\"\\r\\n\")\nprint(\"true\" if is_valid(s) else \"false\")\n",
+      "c": "#include <stdbool.h>\n#include <stdio.h>\n#include <string.h>\n\nbool is_valid(const char* s) {\n    // TODO: 判斷括號是否正確配對\n    return false;\n}\n\nint main(void) {\n    char s[10005] = \"\";\n    if (fgets(s, sizeof(s), stdin)) {\n        s[strcspn(s, \"\\r\\n\")] = '\\0';\n    }\n    printf(\"%s\\n\", is_valid(s) ? \"true\" : \"false\");\n    return 0;\n}\n",
+      "cpp": "#include <iostream>\n#include <string>\nusing namespace std;\n\nbool isValid(const string& s) {\n    // TODO: 判斷括號是否正確配對\n    return false;\n}\n\nint main() {\n    string s;\n    getline(cin, s);\n    if (!s.empty() && s.back() == '\\r') s.pop_back();\n    cout << (isValid(s) ? \"true\" : \"false\") << \"\\n\";\n    return 0;\n}\n"
     },
     "followup": "如果輸入可能包含其他字元，你會如何調整規格與測試？",
     "hint": "先處理空字串，再想想如何記住尚未閉合的左括號。",
@@ -150,7 +154,9 @@ export const ADVANCED_CODING_CHALLENGES = [
     "prompt": "給定只包含 ASCII 字元的字串 s，請回傳不含重複字元的最長連續子字串長度。請讓演算法只需線性走訪字串。",
     "code": "import sys\n\ndef longest_unique(s):\n    # TODO: 回傳最長不重複連續子字串長度\n    return 0\n\ns = sys.stdin.readline().rstrip(\"\\r\\n\")\nprint(longest_unique(s))\n",
     "starterCode": {
-      "python": "import sys\n\ndef longest_unique(s):\n    # TODO: 回傳最長不重複連續子字串長度\n    return 0\n\ns = sys.stdin.readline().rstrip(\"\\r\\n\")\nprint(longest_unique(s))\n"
+      "python": "import sys\n\ndef longest_unique(s):\n    # TODO: 回傳最長不重複連續子字串長度\n    return 0\n\ns = sys.stdin.readline().rstrip(\"\\r\\n\")\nprint(longest_unique(s))\n",
+      "c": "#include <stdio.h>\n#include <string.h>\n\nint longest_unique(const char* s) {\n    // TODO: 回傳最長不重複連續子字串長度\n    return 0;\n}\n\nint main(void) {\n    char s[10005] = \"\";\n    if (fgets(s, sizeof(s), stdin)) {\n        s[strcspn(s, \"\\r\\n\")] = '\\0';\n    }\n    printf(\"%d\\n\", longest_unique(s));\n    return 0;\n}\n",
+      "cpp": "#include <iostream>\n#include <string>\nusing namespace std;\n\nint longestUnique(const string& s) {\n    // TODO: 回傳最長不重複連續子字串長度\n    return 0;\n}\n\nint main() {\n    string s;\n    getline(cin, s);\n    if (!s.empty() && s.back() == '\\r') s.pop_back();\n    cout << longestUnique(s) << \"\\n\";\n    return 0;\n}\n"
     },
     "followup": "請說明你的時間與空間複雜度，並解釋如何避免重複掃描已處理過的字元。",
     "hint": "用左右邊界維護目前沒有重複字元的視窗，記錄字元最近一次出現的位置。",

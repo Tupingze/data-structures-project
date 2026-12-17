@@ -6,7 +6,7 @@ export const MAX_STATE_BYTES = 3 * 1024 * 1024;
 export const MAX_RECORDINGS = 2000;
 const MAX_DEPTH = 40;
 const badNames = new Set(['__proto__', 'prototype', 'constructor']);
-const secretNames = new Set(['apikey', 'openaiapikey', 'accesstoken', 'appaccesstoken', 'authorization', 'clientsecret', 'secretkey', 'bearertoken']);
+const secretNames = new Set(['apikey', 'openaiapikey', 'geminiapikey', 'accesstoken', 'appaccesstoken', 'authorization', 'clientsecret', 'secretkey', 'bearertoken']);
 const fail = (message) => { throw new Error(message); };
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const bytes = (value) => new TextEncoder().encode(value).byteLength;
@@ -43,6 +43,7 @@ function profile(value) {
   for (const key of ['name', 'role', 'difficulty', 'resume', 'jd']) {
     if (value[key] !== undefined) text(value[key], `面試背景 ${key}`, key === 'resume' || key === 'jd' ? 30000 : 300);
   }
+  if (value.aiProvider !== undefined && !['auto', 'openai', 'gemini'].includes(value.aiProvider)) fail('AI 供應商格式不正確。');
   if (value.count !== undefined && (!Number.isInteger(value.count) || value.count < 1 || value.count > 100)) fail('練習題數格式不正確。');
 }
 function question(value) {

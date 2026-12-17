@@ -62,3 +62,206 @@ test('Realtime creates native audio session with manual turns and returns only e
 test('malformed JSON and oversized body return bounded client errors',async()=>{
   const api=handler();const malformed=new Request('http://localhost/api/interview',{method:'POST',headers:{'content-type':'application/json'},body:'{'});assert.equal((await api(malformed)).status,400);assert.equal((await api(request({...body,extra:'x'.repeat(260000)}))).status,413);
 });
+
+const geminiResponse=(data,extra={})=>new Response(JSON.stringify({candidates:[{content:{parts:[{thought:true,text:'internal reasoning'},{text:JSON.stringify(data)}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:25,candidatesTokenCount:15,totalTokenCount:40},...extra}));
+const geminiHandler=(extra={},fetchImpl=async()=>geminiResponse({followup:'Gemini 追問？'}))=>createApiHandler({env:{GEMINI_API_KEY:'fake-gemini-key',...extra},fetchImpl});
+
+test('health discloses dual-provider status and realtime availability without leaking keys',async()=>{
+  const api=createApiHandler({env:{OPENAI_API_KEY:'secret-oai',GEMINI_API_KEY:'secret-gem',AI_PROVIDER:'gemini',GEMINI_TEXT_MODEL:'gemini-3.5-flash-lite'}});
+  const raw=await(await api(new Request('http://localhost/api/health'))).text();
+  assert.ok(!raw.includes('secret-oai')&&!raw.includes('secret-gem'));
+  const health=JSON.parse(raw);
+  assert.equal(health.configured,true);
+  assert.equal(health.defaultProvider,'gemini');
+  assert.equal(health.textModel,'gemini-3.5-flash-lite');
+  assert.equal(health.realtimeConfigured,true);
+  assert.deepEqual(health.providers,{
+    openai:{configured:true,textModel:'gpt-4.1',realtimeModel:'gpt-realtime',voiceSupported:true},
+    gemini:{configured:true,textModel:'gemini-3.5-flash-lite',fallbackModels:[],voiceSupported:false},
+  });
+});
+
+test('Gemini structured request uses x-goog-api-key header, skips thought parts, maps usage, and verifies evidence',async()=>{
+  let upstream;
+  const api=geminiHandler({},async(url,options)=>{upstream={url,headers:options.headers,body:JSON.parse(options.body)};return geminiResponse({followup:'Gemini 追問？'});});
+  const r=await api(request());assert.equal(r.status,200);
+  const output=await r.json();
+  assert.equal(output.data.followup,'Gemini 追問？');
+  assert.equal(output.meta.provider,'gemini');
+  assert.equal(output.meta.model,'gemini-3.5-flash-lite');
+  assert.deepEqual(output.meta.usage,{input_tokens:25,output_tokens:15,total_tokens:40});
+  assert.equal(upstream.url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+  assert.ok(!upstream.url.includes('fake-gemini-key'));
+  assert.equal(upstream.headers['x-goog-api-key'],'fake-gemini-key');
+  assert.equal(upstream.body.generationConfig.responseMimeType,'application/json');
+  assert.ok(upstream.body.generationConfig.responseJsonSchema);
+  assert.ok(upstream.body.systemInstruction?.parts?.[0]?.text);
+  assert.ok(upstream.body.contents?.[0]?.parts?.[0]?.text);
+  assert.ok(upstream.body.generationConfig.maxOutputTokens>=3000);
+
+  const badEvidenceApi=geminiHandler({},async()=>geminiResponse({summary:'摘要',strengths:[{point:'測試',evidence:'憑空捏造的引文'}],improvements:[],unassessed:[]}));
+  const badRes=await badEvidenceApi(request({...body,action:'feedback'}));
+  assert.equal(badRes.status,502);assert.equal((await badRes.json()).error.code,'INVALID_MODEL_OUTPUT');
+});
+
+test('Gemini error mapping handles safety, truncation, rate limit, invalid key, and missing OpenAI realtime honestly',async()=>{
+  const refusalRes=await geminiHandler({},async()=>new Response(JSON.stringify({promptFeedback:{blockReason:'SAFETY'}})))(request());
+  assert.equal(refusalRes.status,422);assert.equal((await refusalRes.json()).error.code,'MODEL_REFUSAL');
+
+  const safetyFinish=await geminiHandler({},async()=>new Response(JSON.stringify({candidates:[{finishReason:'SAFETY',content:{parts:[]}}]})))(request());
+  assert.equal(safetyFinish.status,422);assert.equal((await safetyFinish.json()).error.code,'MODEL_REFUSAL');
+
+  const truncated=await geminiHandler({},async()=>new Response(JSON.stringify({candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'{'}]}}]})))(request());
+  assert.equal(truncated.status,502);assert.equal((await truncated.json()).error.code,'INCOMPLETE_RESPONSE');
+
+  const limited=await geminiHandler({},async()=>new Response('rate limit',{status:429}))(request());
+  assert.equal(limited.status,429);assert.equal((await limited.json()).error.code,'PROVIDER_LIMIT');
+
+  const badKey=await geminiHandler({},async()=>new Response(JSON.stringify({error:{code:400,message:'API key not valid fake-gemini-key',details:[{reason:'API_KEY_INVALID'}]}}),{status:400}))(request());
+  assert.equal(badKey.status,502);
+  const badKeyBody=await badKey.text();
+  assert.equal(JSON.parse(badKeyBody).error.code,'PROVIDER_ACCESS');
+  assert.ok(!badKeyBody.includes('fake-gemini-key'));
+
+  const forbidden=await geminiHandler({},async()=>new Response('forbidden fake-gemini-key',{status:403}))(request());
+  assert.equal(forbidden.status,502);
+  const forbiddenBody=await forbidden.text();
+  assert.equal(JSON.parse(forbiddenBody).error.code,'PROVIDER_ACCESS');
+  assert.ok(!forbiddenBody.includes('fake-gemini-key'));
+
+  const voiceRes=await geminiHandler()(request({requestId:'voice-gem',profile,question},{},'http://localhost/api/realtime-token'));
+  assert.equal(voiceRes.status,503);assert.equal((await voiceRes.json()).error.code,'AI_NOT_CONFIGURED');
+});
+
+test('dual-provider routing obeys AI_PROVIDER, explicit provider, unconfigured rejection, validation, and conflict detection',async()=>{
+  const calls=[];
+  const dual=createApiHandler({
+    env:{OPENAI_API_KEY:'oai-k',GEMINI_API_KEY:'gem-k',AI_PROVIDER:'gemini'},
+    fetchImpl:async(url,options)=>{
+      calls.push({url,body:JSON.parse(options.body)});
+      return url.includes('generativelanguage.googleapis.com')
+        ? geminiResponse({followup:'Gemini default'})
+        : responseData({followup:'OpenAI explicit'});
+    }
+  });
+  const autoRes=await dual(request({ ...body, requestId:'req-auto' }));
+  assert.equal(autoRes.status,200);
+  assert.equal((await autoRes.json()).meta.provider,'gemini');
+  assert.ok(calls[0].url.includes('generativelanguage.googleapis.com'));
+  assert.equal(calls[0].body.contents[0].parts[0].text.includes('"provider"'),false);
+
+  const explicitAuto=await dual(request({ ...body, requestId:'req-auto-2', provider:'auto' }));
+  assert.equal(explicitAuto.status,200);assert.equal((await explicitAuto.json()).meta.provider,'gemini');
+
+  const explicitOai=await dual(request({ ...body, requestId:'req-oai', provider:'openai' }));
+  assert.equal(explicitOai.status,200);assert.equal((await explicitOai.json()).meta.provider,'openai');
+  assert.equal(calls[2].url,'https://api.openai.com/v1/responses');
+
+  const explicitGem=await dual(request({ ...body, requestId:'req-gem', provider:'gemini' }));
+  assert.equal(explicitGem.status,200);assert.equal((await explicitGem.json()).meta.provider,'gemini');
+
+  const conflictRes=await dual(request({ ...body, requestId:'req-oai', provider:'gemini' }));
+  assert.equal(conflictRes.status,409);assert.equal((await conflictRes.json()).error.code,'REQUEST_CONFLICT');
+
+  let networkHits=0;
+  const openaiOnly=handler({},async()=>{networkHits++;return responseData({followup:'x'});});
+  const missingGem=await openaiOnly(request({ ...body, requestId:'req-missing-gem', provider:'gemini' }));
+  assert.equal(missingGem.status,503);assert.equal((await missingGem.json()).error.code,'AI_NOT_CONFIGURED');
+
+  const badProvider=await openaiOnly(request({ ...body, requestId:'req-bad-prov', provider:'claude' }));
+  assert.equal(badProvider.status,400);assert.equal((await badProvider.json()).error.code,'INVALID_INPUT');
+  assert.equal(networkHits,0);
+});
+
+test('Gemini plan schema omits maxLength/maxItems while server validateOutput still rejects oversized output',async()=>{
+  let sentSchema;
+  const api=geminiHandler({},async(_url,options)=>{
+    sentSchema=JSON.parse(options.body).generationConfig.responseJsonSchema;
+    return geminiResponse({questions:[{...question,id:'q_gem_1'}]});
+  });
+  const ok=await api(request({...body,action:'plan',requestId:'gem-schema-ok',questions:[question]}));
+  assert.equal(ok.status,200);
+  const serialized=JSON.stringify(sentSchema);
+  assert.equal(serialized.includes('"maxLength"'),false);
+  assert.equal(serialized.includes('"maxItems"'),false);
+  assert.equal(sentSchema.properties.questions.items.additionalProperties,false);
+
+  const oversized=geminiHandler({},async()=>geminiResponse({questions:[{...question,id:'q_gem_big',title:'t'.repeat(101)}]}));
+  const rejected=await oversized(request({...body,action:'plan',requestId:'gem-schema-big',questions:[question]}));
+  assert.equal(rejected.status,502);assert.equal((await rejected.json()).error.code,'INVALID_MODEL_OUTPUT');
+});
+
+test('Gemini automatically retries once on transient 5xx and succeeds',async()=>{
+  let calls=0;
+  const api=createApiHandler({
+    env:{GEMINI_API_KEY:'fake-gemini-key'},
+    sleepImpl:async()=>{},
+    fetchImpl:async()=>{calls++;return calls===1?new Response('upstream error',{status:503}):geminiResponse({followup:'重試成功'});},
+  });
+  const r=await api(request({...body,requestId:'gem-retry-503'}));
+  assert.equal(r.status,200);
+  assert.equal(calls,2);
+  assert.equal((await r.json()).data.followup,'重試成功');
+});
+
+test('Gemini switches to GEMINI_FALLBACK_MODELS on 429 or persistent 5xx and reports actual model',async()=>{
+  const seenUrls=[];
+  const api429=createApiHandler({
+    env:{GEMINI_API_KEY:'fake-gemini-key',GEMINI_FALLBACK_MODELS:'gemini-3.1-flash-lite,gemini-3.5-flash'},
+    sleepImpl:async()=>{},
+    fetchImpl:async(url)=>{
+      seenUrls.push(url);
+      if(url.includes('gemini-3.5-flash-lite'))return new Response('rate limit',{status:429});
+      return geminiResponse({followup:'備援模型成功'});
+    },
+  });
+  const res429=await api429(request({...body,requestId:'gem-fb-429'}));
+  assert.equal(res429.status,200);
+  const data429=await res429.json();
+  assert.equal(data429.meta.model,'gemini-3.1-flash-lite');
+  assert.equal(seenUrls.length,2);
+
+  let primaryHits=0,fallbackHits=0;
+  const api5xx=createApiHandler({
+    env:{GEMINI_API_KEY:'fake-gemini-key',GEMINI_FALLBACK_MODELS:'gemini-3.1-flash-lite'},
+    sleepImpl:async()=>{},
+    fetchImpl:async(url)=>{
+      if(url.includes('gemini-3.5-flash-lite')){primaryHits++;return new Response('bad gateway',{status:502});}
+      fallbackHits++;return geminiResponse({followup:'5xx備援成功'});
+    },
+  });
+  const res5xx=await api5xx(request({...body,requestId:'gem-fb-5xx'}));
+  assert.equal(res5xx.status,200);
+  assert.equal(primaryHits,2);
+  assert.equal(fallbackHits,1);
+  assert.equal((await res5xx.json()).meta.model,'gemini-3.1-flash-lite');
+});
+
+test('plan repairs malformed C/C++ preprocessor directives and restores full seed starterCode',async()=>{
+  const seedCoding={
+    ...question,id:'coding-two-sum',kind:'coding',title:'兩數之和',
+    code:'print(1)',
+    starterCode:{
+      python:'print(1)',
+      c:'#include <stdio.h>\nint main(void){int x; if(scanf("%d",&x)!=1)return 0; return 0;}',
+      cpp:'#include <iostream>\nusing namespace std;\nint main(){int x; cin>>x; return 0;}',
+    },
+    testCases:[{label:'t',input:'1',expected:'1'}],
+  };
+  const aiBadSeed={
+    ...seedCoding,
+    starterCode:{python:'print(1)',c:'#include <stdio.h>\nint main(){return 0;}',cpp:'#iostream\nint main(){return 0;}'},
+  };
+  const aiBadCustom={
+    ...seedCoding,id:'custom-coding-1',
+    starterCode:{python:'print(1)',c:'#stdio.h\nint main(){int x; scanf("%d",&x); return 0;}',cpp:'#iostream\nint main(){int x; cin>>x; return 0;}'},
+  };
+  const api=geminiHandler({},async()=>geminiResponse({questions:[aiBadSeed,aiBadCustom]}));
+  const res=await api(request({...body,action:'plan',requestId:'gem-repair-starters',profile:{...profile,count:2},questions:[seedCoding]}));
+  assert.equal(res.status,200);
+  const out=await res.json();
+  assert.equal(out.data.questions[0].starterCode.c,seedCoding.starterCode.c);
+  assert.equal(out.data.questions[0].starterCode.cpp,seedCoding.starterCode.cpp);
+  assert.ok(out.data.questions[1].starterCode.c.startsWith('#include <stdio.h>'));
+  assert.ok(out.data.questions[1].starterCode.cpp.startsWith('#include <iostream>'));
+});

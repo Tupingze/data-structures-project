@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_QUESTIONS, DEFAULT_PROFILE, buildQueue,
+  DEFAULT_QUESTIONS, QUESTION_BANK, DEFAULT_PROFILE, buildQueue,
   analyzeAnswer, compareAnswers, summarizeSession, ensureDraft,
 } from '../dist/domain.js';
 
@@ -11,8 +11,10 @@ test('question seed has seven unique editable scenarios, including three-languag
   assert.equal(DEFAULT_QUESTIONS.filter((question) => question.code).length, 5);
   const coding = DEFAULT_QUESTIONS.filter((question) => question.kind === 'coding');
   assert.equal(coding.length, 2);
-  for (const question of coding) {
+  for (const question of QUESTION_BANK.filter((q) => q.kind === 'coding')) {
     assert.ok(question.starterCode.python);
+    assert.ok(question.starterCode.c);
+    assert.ok(question.starterCode.cpp);
     assert.ok(question.testCases.length > 0);
   }
   assert.match(DEFAULT_PROFILE.jd, /非聯發科真實題庫/);
