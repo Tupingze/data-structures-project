@@ -52,3 +52,26 @@ test('profile.focus roundtrips in backups and rejects overlong focus',async()=>{
   tooLong.profile.focus='f'.repeat(2001);
   assert.throws(()=>validateState(tooLong),/focus/);
 });
+
+test('voiceLog and voiceCompleted roundtrip cleanly and reject invalid entries',async()=>{
+  const s=fixture();
+  s.history[0].answers[0].voiceCompleted=true;
+  s.history[0].answers[0].voiceLog=[
+    {id:'c1-turn-1-question',role:'ai',purpose:'question',text:'請說明這個問題。'},
+    {id:'user-main',role:'user',purpose:'main',text:'我的主回答。'},
+    {id:'c1-turn-2-followup',role:'ai',purpose:'followup',text:'如何驗證邊界？'},
+    {id:'user-followup',role:'user',purpose:'followup',text:'補上空陣列測試。'},
+    {id:'c1-turn-3-acknowledge',role:'ai',purpose:'acknowledge',text:'收到，你可以確認文字紀錄。'},
+  ];
+  const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+  assert.equal(parsed.state.history[0].answers[0].voiceCompleted,true);
+  assert.deepEqual(parsed.state.history[0].answers[0].voiceLog,s.history[0].answers[0].voiceLog);
+
+  const badRole=fixture();
+  badRole.history[0].answers[0].voiceLog=[{id:'x',role:'system',purpose:'question',text:'bad'}];
+  assert.throws(()=>validateState(badRole),/語音對話/);
+
+  const badFlag=fixture();
+  badFlag.history[0].answers[0].voiceCompleted='yes';
+  assert.throws(()=>validateState(badFlag),/語音完成狀態/);
+});

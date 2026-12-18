@@ -2,12 +2,54 @@ import { apiRequest } from './ai-client.js';
 
 /** Native speech-to-speech transport; app owns question count, slots and persistence. */
 export class InterviewVoice {
-  constructor({ onState = () => {}, onTranscript = () => {}, onFollowup = () => {}, onRecording = () => {}, onError = () => {} } = {}) {
-    Object.assign(this, { onState, onTranscript, onFollowup, onRecording, onError });
-    this.pc = null; this.channel = null; this.stream = null; this.audio = null;
-    this.recording = false; this.closed = true; this.pending = false; this.purpose = null;
+  constructor({ onState = () => {}, onTranscript = () => {}, onFollowup = () => {}, onRecording = () => {}, onError = () => {}, onAiDelta = () => {}, onAiMessage = () => {}, onAiAudio = () => {}, onAutoplayBlocked = () => {}, onTurnSettled = () => {} } = {}) {
+    Object.assign(this, { onState, onTranscript, onFollowup, onRecording, onError, onAiDelta, onAiMessage, onAiAudio, onAutoplayBlocked, onTurnSettled });
+    this.pc = null; this.channel = null; this.stream = null; this.audio = null; this.remoteStream = null;
+    this.recording = false; this.closed = true; this.pending = false; this.purpose = null; this.slot = 'main';
     this.items = new Map(); this.pendingSlot = null; this.recorder = null;
+    this.remoteRecorder = null; this.remoteRecorderTurnId = null; this.remoteStopTimer = null;
+    this.turnSeq = 0; this.turnId = null; this.aiTranscript = ''; this.aiMessageEmitted = false;
     this.generation = 0; this.recordingDone = Promise.resolve();
+  }
+  beginAiTurn(purpose) {
+    this.purpose = purpose;
+    this.turnId = `turn-${++this.turnSeq}-${purpose}`;
+    this.aiTranscript = '';
+    this.aiMessageEmitted = false;
+  }
+  startRemoteCapture(turnId, purpose) {
+    if (this.closed || !this.remoteStream || !window.MediaRecorder || !turnId) return;
+    if (this.remoteRecorder && this.remoteRecorderTurnId === turnId) return;
+    this.stopRemoteCapture();
+    try {
+      const chunks = [], recorder = new MediaRecorder(this.remoteStream);
+      this.remoteRecorder = recorder;
+      this.remoteRecorderTurnId = turnId;
+      recorder.ondataavailable = event => { if (event.data?.size) chunks.push(event.data); };
+      recorder.onstop = () => {
+        if (this.remoteRecorder === recorder) {
+          this.remoteRecorder = null;
+          this.remoteRecorderTurnId = null;
+        }
+        if (chunks.length) {
+          try { this.onAiAudio(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }), { id: turnId, purpose }); } catch {}
+        }
+      };
+      recorder.onerror = () => {
+        if (this.remoteRecorder === recorder) {
+          this.remoteRecorder = null;
+          this.remoteRecorderTurnId = null;
+        }
+      };
+      recorder.start();
+    } catch {}
+  }
+  stopRemoteCapture() {
+    clearTimeout(this.remoteStopTimer);
+    this.remoteStopTimer = null;
+    try {
+      if (this.remoteRecorder?.state === 'recording') this.remoteRecorder.stop();
+    } catch {}
   }
   setState(value) { this.status = value; this.onState(value); }
   get busy() { return this.recording || this.pending; }
@@ -31,7 +73,13 @@ export class InterviewVoice {
       if (!valid()) return;
       const pc = this.pc = new RTCPeerConnection(), audio = this.audio = new Audio(); audio.autoplay = true;
       pc.ontrack = event => {
-        if (valid()) { audio.srcObject = event.streams[0]; audio.play().catch(() => { if (valid()) this.onError('瀏覽器暫停了播放，請按「播放語音」啟用聲音。'); }); }
+        if (!valid()) return;
+        this.remoteStream = event.streams[0];
+        audio.srcObject = this.remoteStream;
+        Promise.resolve(audio.play())
+          .then(() => { if (valid()) this.onAutoplayBlocked(false); })
+          .catch(() => { if (valid()) this.onAutoplayBlocked(true); });
+        if (this.pending && this.turnId && !this.remoteRecorder) this.startRemoteCapture(this.turnId, this.purpose);
       };
       pc.onconnectionstatechange = () => {
         if (valid() && ['failed', 'disconnected'].includes(pc.connectionState)) this.fail(new Error('語音連線中斷，已保留文字。請重新連線或使用文字作答。'));
@@ -57,7 +105,7 @@ export class InterviewVoice {
         await pc.setRemoteDescription({ type: 'answer', sdp }); await opened;
       } finally { clearTimeout(timer); }
       if (!valid()) return;
-      this.purpose = 'question'; this.pending = true; this.responseDone = this.transcriptPending = false;
+      this.beginAiTurn('question'); this.pending = true; this.responseDone = this.transcriptPending = false;
       this.watchTurn();
       this.send({ type: 'response.create', response: { output_modalities: ['audio'], instructions: `請只用繁體中文口語讀出以下面試問題，不要回答、評論或另外出題：\n${followupPrompt || question.prompt}` } });
       this.setState('speaking');
@@ -70,6 +118,11 @@ export class InterviewVoice {
   handle(event) {
     if (this.closed) return;
     if (event.type === 'error') { this.fail(new Error(event.error?.message || '語音服務發生錯誤，請重連。')); return; }
+    if (event.type === 'output_audio_buffer.started' || event.type === 'response.created') {
+      if (this.turnId && this.purpose) this.startRemoteCapture(this.turnId, this.purpose);
+      if (this.purpose === 'followup' || this.purpose === 'acknowledge') this.setState('speaking');
+    }
+    if (event.type === 'output_audio_buffer.stopped') this.stopRemoteCapture();
     if (event.type === 'input_audio_buffer.committed' && this.pendingSlot) this.items.set(event.item_id, this.pendingSlot);
     if (event.type === 'conversation.item.input_audio_transcription.completed') {
       const slot = this.items.get(event.item_id) || this.pendingSlot;
@@ -81,19 +134,47 @@ export class InterviewVoice {
       this.transcriptPending = false; this.pendingSlot = null;
       this.onError('這段語音未能轉成文字，請在回答欄補上重點後再提交。'); this.settle();
     }
-    if (event.type === 'response.output_audio_transcript.done' && this.purpose === 'followup') {
-      this.onFollowup(event.transcript || '');
+    if (event.type === 'response.output_audio_transcript.delta') {
+      this.aiTranscript += String(event.delta || '');
+      if (this.turnId && this.purpose) this.onAiDelta(this.aiTranscript, { id: this.turnId, purpose: this.purpose });
+    }
+    if (event.type === 'response.output_audio_transcript.done') {
+      const finalText = String(event.transcript || this.aiTranscript || '').trim();
+      this.aiMessageEmitted = true;
+      if (finalText && this.turnId && this.purpose) this.onAiMessage({ id: this.turnId, purpose: this.purpose, text: finalText });
+      if (this.purpose === 'followup') this.onFollowup(finalText);
     }
     if (event.type === 'response.done') {
       this.responseDone = true;
-      if (event.response?.status === 'failed') this.onError('語音回答生成失敗。請改用文字追問或重新連線。');
+      if (event.response?.status === 'failed') {
+        this.onError('語音回答生成失敗。請改用文字追問或重新連線。');
+      } else if (!this.aiMessageEmitted && Array.isArray(event.response?.output)) {
+        const parts = [];
+        for (const item of event.response.output) {
+          for (const part of Array.isArray(item?.content) ? item.content : []) {
+            const chunk = typeof part?.transcript === 'string' ? part.transcript : typeof part?.text === 'string' ? part.text : '';
+            if (chunk.trim()) parts.push(chunk.trim());
+          }
+        }
+        const fallbackText = parts.join('\n').trim();
+        if (fallbackText && this.turnId && this.purpose) {
+          this.aiMessageEmitted = true;
+          this.onAiMessage({ id: this.turnId, purpose: this.purpose, text: fallbackText });
+          if (this.purpose === 'followup') this.onFollowup(fallbackText);
+        }
+      }
+      if (this.remoteRecorder?.state === 'recording' && !this.remoteStopTimer) {
+        this.remoteStopTimer = setTimeout(() => this.stopRemoteCapture(), 1200);
+      }
       this.settle();
     }
   }
   settle() {
     if (!this.responseDone || this.transcriptPending) return;
+    const settledPurpose = this.purpose, settledSlot = this.slot;
     clearTimeout(this.turnTimer); this.pending = false; this.purpose = null; this.responseDone = false;
     this.setState('ready');
+    this.onTurnSettled({ purpose: settledPurpose, slot: settledSlot });
   }
   start(slot = 'main') {
     if (this.closed || this.busy || this.channel?.readyState !== 'open') return;
@@ -134,7 +215,7 @@ export class InterviewVoice {
     try {
     if (Date.now() - this.startedAt < 500) { this.pendingSlot = null; this.send({ type: 'input_audio_buffer.clear' }); this.setState('ready'); return; }
     this.pending = true; this.transcriptPending = true; this.responseDone = false;
-    this.purpose = this.slot === 'main' ? 'followup' : 'acknowledge';
+    this.beginAiTurn(this.slot === 'main' ? 'followup' : 'acknowledge');
     this.send({ type: 'input_audio_buffer.commit' });
     this.send({ type: 'response.create', response: { output_modalities: ['audio'], instructions: this.purpose === 'followup'
       ? '針對使用者剛才的回答，提出恰好一個簡短且具體的面試追問。不要替使用者作答，不要給評分，不要換下一題。'
@@ -143,15 +224,16 @@ export class InterviewVoice {
     this.watchTurn();
     } catch (error) { this.fail(error); }
   }
-  play() { return this.audio?.play(); }
+  play() { return this.audio?.play()?.then(() => { this.onAutoplayBlocked(false); }); }
   fail(error) { this.close(); this.onError(error.message || '語音連線失敗'); }
   close() {
     this.closed = true; this.generation++; clearTimeout(this.recordTimer); clearTimeout(this.turnTimer);
-    this.controller?.abort(); this.stopRecorder();
+    this.controller?.abort(); this.stopRecorder(); this.stopRemoteCapture();
     this.stream?.getTracks().forEach(t => t.stop()); this.channel?.close(); this.pc?.close();
     if (this.audio) { this.audio.pause(); this.audio.srcObject = null; }
-    this.pc = this.channel = this.stream = this.audio = null; this.pending = this.recording = false;
-    this.pendingSlot = null; this.purpose = null; this.responseDone = this.transcriptPending = false;
+    this.pc = this.channel = this.stream = this.audio = this.remoteStream = null; this.pending = this.recording = false;
+    this.pendingSlot = null; this.purpose = null; this.turnId = null; this.aiTranscript = ''; this.aiMessageEmitted = false;
+    this.responseDone = this.transcriptPending = false;
     this.items.clear(); this.setState('disconnected');
     return this.recordingDone;
   }

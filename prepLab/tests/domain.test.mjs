@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_QUESTIONS, QUESTION_BANK, DEFAULT_PROFILE, buildQueue,
   analyzeAnswer, compareAnswers, summarizeSession, ensureDraft, collectImprovementDigest, buildFocusPrompt,
+  latestExecutionForLanguage, feedbackExecutionNote, formatAiErrorMessage, deriveVoiceStage,
 } from '../dist/domain.js';
 
 test('question seed has seven unique editable scenarios, including three-language coding challenges', () => {
@@ -219,4 +220,100 @@ test('buildFocusPrompt formats deduplicated improvement items and respects maxLe
   assert.ok(bounded.length <= 95);
   assert.ok(bounded.includes('缺少邊界條件'));
   assert.ok(!bounded.includes('複雜度過高'));
+});
+
+test('latestExecutionForLanguage returns the latest run matching the selected language', () => {
+  assert.equal(latestExecutionForLanguage([], 'python'), null);
+  assert.equal(latestExecutionForLanguage(null, 'cpp'), null);
+  const history = [
+    { language: 'python', results: [{ label: 'py1' }] },
+    { language: 'cpp', results: [{ label: 'cpp1' }] },
+    { language: 'python', results: [{ label: 'py2' }] },
+  ];
+  assert.equal(latestExecutionForLanguage(history, 'python')?.results?.[0]?.label, 'py2');
+  assert.equal(latestExecutionForLanguage(history, 'cpp')?.results?.[0]?.label, 'cpp1');
+  assert.equal(latestExecutionForLanguage(history, 'c'), null);
+});
+
+test('feedbackExecutionNote reflects question kind and recorded execution history', () => {
+  assert.equal(feedbackExecutionNote({ kind: 'discussion', code: '' }, {}), '');
+  assert.equal(feedbackExecutionNote({ kind: 'code-review', code: 'int x;' }, {}), '程式閱讀題，未實際編譯執行');
+  assert.equal(feedbackExecutionNote({ kind: 'coding' }, { executionHistory: [] }), '尚未執行範例測資，僅依程式與思路分析');
+  assert.equal(
+    feedbackExecutionNote({ kind: 'coding' }, { executionHistory: [{ language: 'python', results: [] }] }),
+    '依程式、思路與瀏覽器測資紀錄分析（未經隱藏測資）',
+  );
+});
+
+test('formatAiErrorMessage appends actionable next steps without duplicating hints', () => {
+  assert.match(formatAiErrorMessage('後端尚未設定 GEMINI_API_KEY。'), /切換另一家已設定供應商/);
+  assert.match(formatAiErrorMessage('需要網站存取碼。'), /資料與連線設定/);
+  assert.match(formatAiErrorMessage('目前使用量已達限制，請稍後重試。'), /改用示範練習/);
+  assert.match(formatAiErrorMessage('無法連到後端，請檢查網路。'), /已保留在本機/);
+  const alreadyHinted = '後端尚未設定 AI API 金鑰，請選擇示範模式。';
+  assert.equal(formatAiErrorMessage(alreadyHinted), alreadyHinted);
+});
+
+test('deriveVoiceStage transitions cleanly across all 5 interview phases, reconnect, pause, and completion', () => {
+  const idle = deriveVoiceStage({ connected: false, voiceStatus: 'disconnected' });
+  assert.equal(idle.step, 1);
+  assert.equal(idle.phase, 'idle');
+  assert.equal(idle.primaryAction, 'voice-connect');
+  assert.equal(idle.showDisconnect, false);
+
+  const connecting = deriveVoiceStage({ connected: true, voiceStatus: 'connecting' });
+  assert.equal(connecting.step, 1);
+  assert.equal(connecting.primaryDisabled, true);
+  assert.equal(connecting.showDisconnect, true);
+
+  const speakingQ = deriveVoiceStage({ connected: true, voiceStatus: 'speaking', purpose: 'question' });
+  assert.equal(speakingQ.step, 1);
+  assert.equal(speakingQ.phase, 'speaking_question');
+  assert.equal(speakingQ.primaryDisabled, true);
+
+  const readyMain = deriveVoiceStage({ connected: true, voiceStatus: 'ready', followupShown: false });
+  assert.equal(readyMain.step, 2);
+  assert.equal(readyMain.primaryAction, 'voice-record');
+  assert.match(readyMain.primaryLabel, /主回答/);
+
+  const recMain = deriveVoiceStage({ connected: true, voiceStatus: 'listening', recording: true, recordingSlot: 'main' });
+  assert.equal(recMain.step, 2);
+  assert.equal(recMain.isRecording, true);
+  assert.match(recMain.primaryLabel, /結束主回答/);
+
+  const waitFollowup = deriveVoiceStage({ connected: true, voiceStatus: 'processing', purpose: 'followup' });
+  assert.equal(waitFollowup.step, 3);
+  assert.equal(waitFollowup.primaryDisabled, true);
+
+  const speakFollowup = deriveVoiceStage({ connected: true, voiceStatus: 'speaking', purpose: 'followup', followupShown: true });
+  assert.equal(speakFollowup.step, 3);
+  assert.equal(speakFollowup.phase, 'speaking_followup');
+
+  const readyFollowup = deriveVoiceStage({ connected: true, voiceStatus: 'ready', followupShown: true });
+  assert.equal(readyFollowup.step, 4);
+  assert.match(readyFollowup.primaryLabel, /回答追問/);
+
+  const reconnectFollowup = deriveVoiceStage({ connected: false, voiceStatus: 'disconnected', followupShown: true });
+  assert.equal(reconnectFollowup.step, 4);
+  assert.equal(reconnectFollowup.primaryAction, 'voice-connect');
+  assert.match(reconnectFollowup.primaryLabel, /重新連線以語音回答追問/);
+
+  const recFollowup = deriveVoiceStage({ connected: true, voiceStatus: 'listening', recording: true, recordingSlot: 'followup', followupShown: true });
+  assert.equal(recFollowup.step, 4);
+  assert.equal(recFollowup.isRecording, true);
+  assert.match(recFollowup.primaryLabel, /結束追問/);
+
+  const waitAck = deriveVoiceStage({ connected: true, voiceStatus: 'processing', purpose: 'acknowledge', followupShown: true });
+  assert.equal(waitAck.step, 4);
+  assert.equal(waitAck.phase, 'waiting_ack');
+
+  const completed = deriveVoiceStage({ connected: true, voiceStatus: 'ready', voiceCompleted: true, isLastQuestion: false });
+  assert.equal(completed.step, 5);
+  assert.equal(completed.phase, 'completed');
+  assert.equal(completed.primaryAction, 'next');
+  assert.equal(completed.primaryLabel, '保存並下一題');
+
+  const completedLast = deriveVoiceStage({ connected: false, voiceStatus: 'disconnected', voiceCompleted: true, isLastQuestion: true, paused: true });
+  assert.equal(completedLast.primaryLabel, '完成並查看回顧');
+  assert.equal(completedLast.primaryDisabled, true);
 });

@@ -447,3 +447,221 @@ export function buildFocusPrompt(session = {}, maxLength = 2000) {
   }
   return lines.length > 1 ? lines.join('\n') : '';
 }
+
+export function latestExecutionForLanguage(executionHistory, language = 'python') {
+  if (!Array.isArray(executionHistory) || !executionHistory.length) return null;
+  for (let i = executionHistory.length - 1; i >= 0; i--) {
+    const run = executionHistory[i];
+    if (run && typeof run === 'object' && (run.language || 'python') === language) return run;
+  }
+  return null;
+}
+
+export function feedbackExecutionNote(question, answer) {
+  if (question?.kind === 'coding') {
+    return Array.isArray(answer?.executionHistory) && answer.executionHistory.length > 0
+      ? '依程式、思路與瀏覽器測資紀錄分析（未經隱藏測資）'
+      : '尚未執行範例測資，僅依程式與思路分析';
+  }
+  if (question?.kind === 'code-review' || Boolean(question?.code)) {
+    return '程式閱讀題，未實際編譯執行';
+  }
+  return '';
+}
+
+export function formatAiErrorMessage(rawMessage) {
+  const msg = asText(rawMessage).trim() || 'AI 請求失敗，已保留你的回答，請重試。';
+  if (/金鑰|OPENAI_API_KEY|GEMINI_API_KEY|尚未設定/.test(msg)) {
+    return /示範|供應商/.test(msg) ? msg : `${msg}（可切換另一家已設定供應商，或先改用示範練習）`;
+  }
+  if (/存取碼/.test(msg)) {
+    return /資料與連線設定/.test(msg) ? msg : `${msg}（請點右上角齒輪「資料與連線設定」輸入網站存取碼）`;
+  }
+  if (/額度|速率|限制|429/.test(msg)) {
+    return /示範|供應商/.test(msg) ? msg : `${msg}（可稍後重試、切換另一家供應商，或改用示範練習）`;
+  }
+  if (/無法連到後端|網路|取消|過久|失敗|異常/.test(msg)) {
+    return /保留/.test(msg) ? msg : `${msg}（你的作答已保留在本機，可重試或切換供應商）`;
+  }
+  return msg;
+}
+
+export function deriveVoiceStage({
+  connected = false,
+  voiceStatus = 'disconnected',
+  recording = false,
+  recordingSlot = 'main',
+  purpose = null,
+  followupShown = false,
+  voiceCompleted = false,
+  paused = false,
+  isLastQuestion = false,
+} = {}) {
+  if (voiceCompleted) {
+    return {
+      step: 5,
+      phase: 'completed',
+      statusText: '本題完成',
+      primaryLabel: isLastQuestion ? '完成並查看回顧' : '保存並下一題',
+      primaryAction: 'next',
+      primaryDisabled: Boolean(paused),
+      isRecording: false,
+      showDisconnect: Boolean(connected),
+      hint: '本題兩輪口頭面試已完成，可在下方核對或微調文字稿後繼續。',
+    };
+  }
+  if (voiceStatus === 'connecting') {
+    return {
+      step: 1,
+      phase: 'connecting',
+      statusText: '連線中',
+      primaryLabel: '正在連線並準備題目…',
+      primaryAction: null,
+      primaryDisabled: true,
+      isRecording: false,
+      showDisconnect: true,
+      hint: '正在建立麥克風與語音通道，請稍候。',
+    };
+  }
+  if (!connected) {
+    if (followupShown) {
+      return {
+        step: 4,
+        phase: 'idle_followup',
+        statusText: '尚未連線',
+        primaryLabel: '重新連線以語音回答追問',
+        primaryAction: 'voice-connect',
+        primaryDisabled: Boolean(paused),
+        isRecording: false,
+        showDisconnect: false,
+        hint: '你已完成主回答，可重新連線並口頭回答面試官的追問。',
+      };
+    }
+    return {
+      step: 1,
+      phase: 'idle',
+      statusText: '尚未連線',
+      primaryLabel: '開啟語音面試',
+      primaryAction: 'voice-connect',
+      primaryDisabled: Boolean(paused),
+      isRecording: false,
+      showDisconnect: false,
+      hint: '點擊後才會請求麥克風權限並連接 OpenAI 即時語音。',
+    };
+  }
+  if (recording) {
+    if (recordingSlot === 'followup' || followupShown) {
+      return {
+        step: 4,
+        phase: 'recording_followup',
+        statusText: '正在收音（追問）',
+        primaryLabel: '結束追問回答',
+        primaryAction: 'voice-record',
+        primaryDisabled: false,
+        isRecording: true,
+        showDisconnect: true,
+        hint: '說完後點擊按鈕送出追問回答。',
+      };
+    }
+    return {
+      step: 2,
+      phase: 'recording_main',
+      statusText: '正在收音（主回答）',
+      primaryLabel: '結束主回答並送出',
+      primaryAction: 'voice-record',
+      primaryDisabled: false,
+      isRecording: true,
+      showDisconnect: true,
+      hint: '說完後點擊按鈕送出主回答，AI 將提出一次追問。',
+    };
+  }
+  if (voiceStatus === 'speaking') {
+    if (purpose === 'question') {
+      return {
+        step: 1,
+        phase: 'speaking_question',
+        statusText: '面試官唸題中',
+        primaryLabel: '面試官正在唸題目…',
+        primaryAction: null,
+        primaryDisabled: true,
+        isRecording: false,
+        showDisconnect: true,
+        hint: '請先聆聽題目，唸完即可開始口頭回答。',
+      };
+    }
+    if (purpose === 'followup') {
+      return {
+        step: 3,
+        phase: 'speaking_followup',
+        statusText: '面試官追問中',
+        primaryLabel: '面試官正在提出追問…',
+        primaryAction: null,
+        primaryDisabled: true,
+        isRecording: false,
+        showDisconnect: true,
+        hint: '請先聆聽追問內容，結束後即可回答追問。',
+      };
+    }
+    return {
+      step: 4,
+      phase: 'speaking_ack',
+      statusText: '面試官結尾中',
+      primaryLabel: '正在整理本題結尾與逐字稿…',
+      primaryAction: null,
+      primaryDisabled: true,
+      isRecording: false,
+      showDisconnect: true,
+      hint: '請等候逐字稿與結尾回應完成。',
+    };
+  }
+  if (voiceStatus === 'processing') {
+    if (purpose === 'acknowledge') {
+      return {
+        step: 4,
+        phase: 'waiting_ack',
+        statusText: '整理追問中',
+        primaryLabel: '正在轉寫追問回答並等待結尾…',
+        primaryAction: null,
+        primaryDisabled: true,
+        isRecording: false,
+        showDisconnect: true,
+        hint: '正在同步逐字稿與面試官回應，請稍候。',
+      };
+    }
+    return {
+      step: 3,
+      phase: 'waiting_followup',
+      statusText: '生成追問中',
+      primaryLabel: '正在轉寫並生成 AI 追問…',
+      primaryAction: null,
+      primaryDisabled: true,
+      isRecording: false,
+      showDisconnect: true,
+      hint: '正在辨識你的回答並準備一次面試追問。',
+    };
+  }
+  if (followupShown) {
+    return {
+      step: 4,
+      phase: 'ready_followup',
+      statusText: '等待回答追問',
+      primaryLabel: '開始回答追問',
+      primaryAction: 'voice-record',
+      primaryDisabled: Boolean(paused),
+      isRecording: false,
+      showDisconnect: true,
+      hint: '點擊開始口頭回答上方追問（本題最後一輪語音互動）。',
+    };
+  }
+  return {
+    step: 2,
+    phase: 'ready_main',
+    statusText: '等待主回答',
+    primaryLabel: '開始口頭回答（主回答）',
+    primaryAction: 'voice-record',
+    primaryDisabled: Boolean(paused),
+    isRecording: false,
+    showDisconnect: true,
+    hint: '準備好後點擊開始說明你的想法與作法。',
+  };
+}

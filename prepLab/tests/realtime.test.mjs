@@ -152,3 +152,77 @@ test('initial spoken question has a timeout and cannot leave the interview perma
   assert.equal(voice.busy, false); assert.equal(r.track.stopped, true);
   assert.equal(errors.length, 1); assert.match(errors[0], /等待過久/);
 });
+
+test('all AI turns emit transcripts including turn 2 acknowledge, response.done fallback, and remote audio capture', async t => {
+  const r = runtime(t), deltas = [], messages = [], aiAudio = [], settled = [];
+  const voice = new InterviewVoice({
+    onAiDelta: (text, info) => deltas.push({ text, ...info }),
+    onAiMessage: msg => messages.push(msg),
+    onAiAudio: (blob, info) => aiAudio.push({ size: blob.size, ...info }),
+    onTurnSettled: info => settled.push(info),
+  });
+  await voice.connect(interview);
+  r.peers[0].ontrack?.({ streams: [{ id: 'remote-stream' }] });
+  voice.handle({ type: 'output_audio_buffer.started' });
+  voice.handle({ type: 'response.output_audio_transcript.delta', delta: '請說明' });
+  voice.handle({ type: 'response.output_audio_transcript.delta', delta: '你的方法。' });
+  voice.handle({ type: 'output_audio_buffer.stopped' });
+  r.recorders.at(-1).finish('ai-question-audio');
+  voice.handle({ type: 'response.output_audio_transcript.done', transcript: '請說明你的方法。' });
+  voice.handle({ type: 'response.done', response: { status: 'completed' } });
+
+  // Round 1: user main -> AI followup
+  voice.start('main'); const userMainRec = r.recorders.at(-1); voice.startedAt -= 1000; voice.stop();
+  userMainRec.finish('user-main-audio');
+  voice.handle({ type: 'output_audio_buffer.started' });
+  voice.handle({ type: 'input_audio_buffer.committed', item_id: 'i1' });
+  voice.handle({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'i1', transcript: '主回答' });
+  voice.handle({ type: 'response.output_audio_transcript.done', transcript: '如果輸入為空怎麼辦？' });
+  voice.handle({ type: 'output_audio_buffer.stopped' });
+  r.recorders.at(-1).finish('ai-followup-audio');
+  voice.handle({ type: 'response.done', response: { status: 'completed' } });
+
+  // Round 2: user followup -> AI acknowledge via response.done fallback (no output_audio_transcript.done)
+  voice.start('followup'); const userFollowupRec = r.recorders.at(-1); voice.startedAt -= 1000; voice.stop();
+  userFollowupRec.finish('user-followup-audio');
+  voice.handle({ type: 'output_audio_buffer.started' });
+  voice.handle({ type: 'input_audio_buffer.committed', item_id: 'i2' });
+  voice.handle({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'i2', transcript: '回傳空值' });
+  voice.handle({ type: 'output_audio_buffer.stopped' });
+  r.recorders.at(-1).finish('ai-ack-audio');
+  voice.handle({
+    type: 'response.done',
+    response: { status: 'completed', output: [{ content: [{ type: 'output_audio', transcript: '收到，你可以確認文字紀錄，再進入下一題。' }] }] },
+  });
+
+  await voice.close();
+  assert.equal(deltas.at(-1).text, '請說明你的方法。');
+  assert.deepEqual(messages.map(m => [m.purpose, m.text]), [
+    ['question', '請說明你的方法。'],
+    ['followup', '如果輸入為空怎麼辦？'],
+    ['acknowledge', '收到，你可以確認文字紀錄，再進入下一題。'],
+  ]);
+  assert.deepEqual(aiAudio.map(a => a.purpose), ['question', 'followup', 'acknowledge']);
+  assert.deepEqual(settled.map(s => s.purpose), ['question', 'followup', 'acknowledge']);
+});
+
+test('autoplay block notifies callback and clears after manual play succeeds', async t => {
+  const r = runtime(t), blockedStates = [];
+  let rejectNextPlay = true;
+  const OriginalAudio = globalThis.Audio;
+  globalThis.Audio = class extends OriginalAudio {
+    play() {
+      return rejectNextPlay ? Promise.reject(new Error('NotAllowedError')) : Promise.resolve();
+    }
+  };
+  const voice = new InterviewVoice({ onAutoplayBlocked: blocked => blockedStates.push(blocked) });
+  await voice.connect(interview);
+  r.peers[0].ontrack?.({ streams: [{ id: 'remote-stream' }] });
+  await tick();
+  assert.deepEqual(blockedStates, [true]);
+
+  rejectNextPlay = false;
+  await voice.play();
+  assert.deepEqual(blockedStates, [true, false]);
+  await voice.close();
+});

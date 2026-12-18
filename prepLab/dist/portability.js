@@ -142,6 +142,15 @@ function answer(value) {
     }
   }
   if (value.codeChangesTruncated !== undefined && typeof value.codeChangesTruncated !== 'boolean') fail('程式版本紀錄狀態格式不正確。');
+  if (value.voiceCompleted !== undefined && typeof value.voiceCompleted !== 'boolean') fail('語音完成狀態格式不正確。');
+  if (value.voiceLog !== undefined) {
+    if (!Array.isArray(value.voiceLog) || value.voiceLog.length > 20) fail('語音對話紀錄數量不正確。');
+    for (const entry of value.voiceLog) {
+      if (!isObject(entry) || typeof entry.id !== 'string' || entry.id.length > 120) fail('語音對話紀錄格式不正確。');
+      if (!['ai', 'user'].includes(entry.role) || !['question', 'main', 'followup', 'acknowledge'].includes(entry.purpose)) fail('語音對話角色或階段不正確。');
+      text(entry.text, '語音對話內容', 20000);
+    }
+  }
   // Null denotes no result. A present result must support every report renderer field.
   if (value.aiFeedback != null) aiResult(value.aiFeedback, false);
   if (value.aiComparison != null) aiResult(value.aiComparison, true);
