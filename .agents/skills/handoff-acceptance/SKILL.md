@@ -5,12 +5,12 @@ description: 執行 PrepLab 2.0 交接單的四階段驗收（.env 設定、真�
 
 # PrepLab 2.0 交接單四階段驗收指南
 
-依據《PrepLab 2.0 專案交接單》與 `PrepLab-2.0.0-20261118T070756/docs/DEMO.md`，依序執行以下四個階段。未經使用者明確同意，不可跳步或略過失敗項目。
+依據《PrepLab 2.0 專案交接單》與 `prepLab/docs/DEMO.md`，依序執行以下四個階段。未經使用者明確同意，不可跳步或略過失敗項目。
 
 ---
 
 ## 階段 1｜設定服務
-- [ ] 在 `PrepLab-2.0.0-20261118T070756/` 複製 `.env.example` 為 `.env`。
+- [ ] 在 `prepLab/` 複製 `.env.example` 為 `.env`。
 - [ ] 由使用者自行填入 `OPENAI_API_KEY`（Agent 絕不可讀取、記錄或將真實金鑰寫入追蹤檔案／對話輸出），確認文字／語音／逐字稿模型名稱與帳戶額度權限；若需對外監聽，另設 `APP_ACCESS_TOKEN`。
 - [ ] 啟動 `npm start`（`http://127.0.0.1:4173`）並檢查 `GET /api/health` 回傳 `configured: true`（注意：`configured: true` 只表示金鑰存在，不代表上游連線或額度一定成功）。
 
@@ -40,4 +40,4 @@ description: 執行 PrepLab 2.0 交接單的四階段驗收（.env 設定、真�
 ---
 
 ## 每階段收尾動作（強制）
-每完成任一階段的驗收或修正，立即依 `update-agents-md` skill 同步更新 `PrepLab-2.0.0-20261118T070756/AGENTS.md` 的 `## 1. Living Status`（更新日期、勾選 `[x]`、記錄實測延遲／費用／問題與近期變更）。
+每完成任一階段的驗收或修正，立即依 `update-agents-md` skill 同步更新 `prepLab/AGENTS.md` 的 `## 1. Living Status`（更新日期、勾選 `[x]`、記錄實測延遲／費用／問題與近期變更）。
