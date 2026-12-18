@@ -2,7 +2,7 @@ import { fetchHealth, interviewRequest, setAccessToken, hasAccessToken } from '.
 import { InterviewVoice } from './realtime.js';
 import { createBackup, parseBackup, MAX_BACKUP_BYTES } from './portability.js';
 import { putRecording, listRecordings, replaceRecordings, deleteSessionRecordings, clearRecordings } from './audio-store.js';
-import { collectImprovementDigest } from './domain.js';
+import { collectImprovementDigest, buildFocusPrompt } from './domain.js';
 
 export function createFeatures(h) {
   let health = null, busy = false, voice = null, voiceStatus = 'disconnected', audioWrites = Promise.resolve(), voiceClosing = Promise.resolve();
@@ -179,7 +179,7 @@ export function createFeatures(h) {
       const answered=report.questions.map(q=>({q,a:report.answers.find(x=>x.questionId===q.id)})).filter(item=>item.a);
       const pending=answered.filter(item=>!item.a.aiFeedback);
       const digest=collectImprovementDigest(report);
-      const digestHTML=`<section class="panel report-digest" id="report-digest"><div class="report-digest-head"><div><h3>本場 AI 回饋總覽</h3><span id="batch-feedback-status" class="feedback-note">${answered.length?`已生成 ${digest.feedbackCount} / ${answered.length} 題回饋`:'尚無已作答題目'}</span></div>${pending.length?`<button class="btn small primary" data-action="ai-feedback-all">一鍵生成剩餘 ${pending.length} 題 AI 回饋</button>`:answered.length?`<span class="tag">已完成全部 ${answered.length} 題 AI 回饋</span>`:''}</div>${digest.items.length?`<h4>本場待加強重點清單</h4><ul class="improvement-digest">${digest.items.map(item=>`<li><b>第 ${item.questionIndex} 題《${E(item.title)}》· ${E(item.point)}</b>：${E(item.suggestion)}</li>`).join('')}</ul><p class="feedback-note">由各題已生成之 AI 回饋自動彙整，不額外消耗 API。</p>`:digest.feedbackCount>0?'<p class="feedback-note">已完成回饋的題目目前未列出額外待改善項目（由各題已生成之 AI 回饋自動彙整，不額外消耗 API）。</p>':answered.length?'<p class="feedback-note">點選「一鍵生成」或各題「生成回饋」，系統會自動在此彙整本場待加強重點清單（不額外消耗 API）。</p>':''}</section>`;
+      const digestHTML=`<section class="panel report-digest" id="report-digest"><div class="report-digest-head"><div><h3>本場 AI 回饋總覽</h3><span id="batch-feedback-status" class="feedback-note">${answered.length?`已生成 ${digest.feedbackCount} / ${answered.length} 題回饋`:'尚無已作答題目'}</span></div>${pending.length?`<button class="btn small primary" data-action="ai-feedback-all">一鍵生成剩餘 ${pending.length} 題 AI 回饋</button>`:answered.length?`<span class="tag">已完成全部 ${answered.length} 題 AI 回饋</span>`:''}</div>${digest.items.length?`<h4>本場待加強重點清單</h4><ul class="improvement-digest">${digest.items.map(item=>`<li><b>第 ${item.questionIndex} 題《${E(item.title)}》· ${E(item.point)}</b>：${E(item.suggestion)}</li>`).join('')}</ul><div class="report-digest-foot"><p class="feedback-note">由各題已生成之 AI 回饋自動彙整，不額外消耗 API。</p><button class="btn small soft" data-action="practice-weaknesses">針對本場弱點再練一場</button></div>`:digest.feedbackCount>0?'<p class="feedback-note">已完成回饋的題目目前未列出額外待改善項目（由各題已生成之 AI 回饋自動彙整，不額外消耗 API）。</p>':answered.length?'<p class="feedback-note">點選「一鍵生成」或各題「生成回饋」，系統會自動在此彙整本場待加強重點清單（不額外消耗 API）。</p>':''}</section>`;
       if(note)note.insertAdjacentHTML('afterend',digestHTML);
       document.querySelectorAll('.report-card').forEach((card,i)=>{
         const q=report.questions[i],a=report.answers.find(x=>x.questionId===q.id);if(!a)return;
@@ -190,7 +190,7 @@ export function createFeatures(h) {
     }
   }
   function fallbackNoteHTML(meta) { return meta?.fallbackUsed ? `（原 ${E(meta.requestedModel)} 遇限流／異常，已自動切換備援）` : ''; }
-  function feedbackHTML(r) { const d=r.data;return `<p>${E(d.summary)}</p><h4>回答中做得好的地方</h4>${d.strengths.map(x=>`<p><b>${E(x.point)}</b></p><blockquote>${E(x.evidence)}</blockquote>`).join('')}<h4>可以改善的地方</h4>${d.improvements.map(x=>`<p><b>${E(x.point)}</b>：${E(x.suggestion)}</p><blockquote>${E(x.evidence)}</blockquote>`).join('')}<p class="feedback-note">未評估：${d.unassessed.map(E).join('、')||'無額外項目'}</p><small>${r.meta?.provider?`${E(providerLabel(r.meta.provider))} · `:''}${E(r.meta?.model)}${fallbackNoteHTML(r.meta)} · ${E(r.meta?.generatedAt)} · 程式未實際執行</small>`; }
+  function feedbackHTML(r) { const d=r.data;return `<p>${E(d.summary)}</p><h4>回答中做得好的地方</h4>${d.strengths.map(x=>`<p><b>${E(x.point)}</b></p>${x.evidence?.trim()?`<blockquote>${E(x.evidence)}</blockquote>`:''}`).join('')}<h4>可以改善的地方</h4>${d.improvements.map(x=>`<p><b>${E(x.point)}</b>：${E(x.suggestion)}</p>${x.evidence?.trim()?`<blockquote>${E(x.evidence)}</blockquote>`:''}`).join('')}<p class="feedback-note">未評估：${d.unassessed.map(E).join('、')||'無額外項目'}</p><small>${r.meta?.provider?`${E(providerLabel(r.meta.provider))} · `:''}${E(r.meta?.model)}${fallbackNoteHTML(r.meta)} · ${E(r.meta?.generatedAt)} · 程式未實際執行</small>`; }
   function comparisonHTML(r) {return `<h4>AI 重答比較</h4><p>${E(r.data.summary)}</p>${r.data.changes.map(x=>`<p><b>${E(x.point)}</b><br>原先：${E(x.before)}<br>重答：${E(x.after)}</p>`).join('')}<p>仍可補充：${r.data.remaining.map(E).join('、')||'無額外項目'}</p>${r.meta?.model?`<small>${r.meta?.provider?`${E(providerLabel(r.meta.provider))} · `:''}${E(r.meta.model)}${fallbackNoteHTML(r.meta)}</small>`:''}`;}
   async function settings() {
     await refresh();
@@ -219,10 +219,11 @@ export function createFeatures(h) {
     const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action,id=b.dataset.id;
     if(busy&&action!=='close-dialog'){e.preventDefault();e.stopImmediatePropagation();h.toast('正在處理，請稍候。');return;}
     if(voice?.busy&&['next','followup','finish-early','confirm-finish','mic'].includes(action)){e.preventDefault();e.stopImmediatePropagation();h.toast('請先結束語音回答並等待文字紀錄完成，或斷開語音。');return;}
-    const custom=['settings','save-access','backup-export','backup-import','ai-feedback','ai-feedback-all','ai-compare','voice-connect','voice-record','voice-play','voice-close'];
+    const custom=['settings','save-access','backup-export','backup-import','ai-feedback','ai-feedback-all','ai-compare','practice-weaknesses','voice-connect','voice-record','voice-play','voice-close'];
     if(action==='followup'&&h.current()?.mode==='ai')custom.push('followup');
     if(!custom.includes(action)) {if(['next','pause','confirm-finish','confirm-clear','tour-start'].includes(action))disconnect();return;}
     e.preventDefault();e.stopImmediatePropagation();
+    if(action==='practice-weaknesses'){const s=h.selectedReport();if(!s)return;const focusText=buildFocusPrompt(s);if(!focusText){h.toast('目前尚無待加強重點可帶入。');return;}h.getState().profile.focus=focusText;h.save();h.go('setup');h.toast('已將本場待加強重點帶入「本次想加強的方向」，可調整後開始新練習。');return;}
     if(action==='voice-record'){if(voice?.recording)voice.stop();else voice?.start(h.draft().followupShown?'followup':'main');return;}
     if(action==='voice-close'){disconnect();return;}
     if(action==='voice-play'){voice?.play()?.catch(()=>h.toast('無法播放聲音，請重新連線。'));return;}

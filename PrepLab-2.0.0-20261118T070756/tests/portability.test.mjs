@@ -41,3 +41,14 @@ test('geminiApiKey is rejected as secret, and aiProvider and meta.provider round
   }
   const badModel=fixture();badModel.profile.aiModel={bad:true};assert.throws(()=>validateState(badModel),/AI 模型/);
 });
+
+test('profile.focus roundtrips in backups and rejects overlong focus',async()=>{
+  const s=fixture();
+  s.profile.focus='加強指標生命週期與邊界測試';
+  const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+  assert.equal(parsed.state.profile.focus,'加強指標生命週期與邊界測試');
+
+  const tooLong=fixture();
+  tooLong.profile.focus='f'.repeat(2001);
+  assert.throws(()=>validateState(tooLong),/focus/);
+});

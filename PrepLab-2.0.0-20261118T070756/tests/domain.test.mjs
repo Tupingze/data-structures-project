@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_QUESTIONS, QUESTION_BANK, DEFAULT_PROFILE, buildQueue,
-  analyzeAnswer, compareAnswers, summarizeSession, ensureDraft, collectImprovementDigest,
+  analyzeAnswer, compareAnswers, summarizeSession, ensureDraft, collectImprovementDigest, buildFocusPrompt,
 } from '../dist/domain.js';
 
 test('question seed has seven unique editable scenarios, including three-language coding challenges', () => {
@@ -162,4 +162,61 @@ test('compareAnswers detects newly added coding reasoning topics on retake', () 
   assert.ok(result.newlyMentioned.includes('解法或查找方式'));
   assert.ok(result.newlyMentioned.includes('複雜度'));
   assert.ok(result.newlyMentioned.includes('邊界情況'));
+});
+
+test('buildFocusPrompt formats deduplicated improvement items and respects maxLength', () => {
+  assert.equal(buildFocusPrompt({}), '');
+  assert.equal(DEFAULT_PROFILE.focus, '');
+
+  const session = {
+    questions: [
+      { id: 'q1', title: '邊界問題' },
+      { id: 'q2', title: '指標生命週期' },
+      { id: 'q3', title: '兩數之和' },
+    ],
+    answers: [
+      {
+        questionId: 'q1',
+        text: 'a1',
+        aiFeedback: {
+          data: {
+            improvements: [
+              { point: '缺少邊界條件', suggestion: '補充空陣列與單元素處理' },
+              { point: '缺少邊界條件', suggestion: '補充空陣列與單元素處理' },
+            ],
+          },
+        },
+      },
+      {
+        questionId: 'q2',
+        text: 'a2',
+        aiFeedback: {
+          data: {
+            improvements: [{ point: '未說明所有權', suggestion: '明確定義誰負責釋放記憶體' }],
+          },
+        },
+      },
+      {
+        questionId: 'q3',
+        text: 'a3',
+        aiFeedback: {
+          data: {
+            improvements: [{ point: '複雜度過高', suggestion: '改用雜湊表降至 O(n)' }],
+          },
+        },
+      },
+    ],
+  };
+
+  const full = buildFocusPrompt(session);
+  assert.ok(full.startsWith('上次練習待加強重點'));
+  assert.equal(full.match(/缺少邊界條件/g)?.length, 1);
+  assert.ok(full.includes('《邊界問題》缺少邊界條件：補充空陣列與單元素處理'));
+  assert.ok(full.includes('《指標生命週期》未說明所有權：明確定義誰負責釋放記憶體'));
+  assert.ok(full.includes('《兩數之和》複雜度過高：改用雜湊表降至 O(n)'));
+
+  const bounded = buildFocusPrompt(session, 95);
+  assert.ok(bounded.length <= 95);
+  assert.ok(bounded.includes('缺少邊界條件'));
+  assert.ok(!bounded.includes('複雜度過高'));
 });

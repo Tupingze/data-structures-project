@@ -33,3 +33,7 @@
 .report-digest h3{font-size:16px}
 .report-digest h4{font-size:13px;margin:14px 0 8px}
 .improvement-digest{margin:8px 0 0;padding-left:18px;display:grid;gap:8px;font-size:12px;color:var(--ink)}
+.report-digest-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px}
+.report-digest-foot .feedback-note{margin:0}
+.preview-lang{margin-top:8px}
+.preview-lang summary{cursor:pointer;font-weight:600;font-size:12px;color:var(--ink)}

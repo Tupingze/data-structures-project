@@ -12,6 +12,7 @@ export const DEFAULT_PROFILE = {
   aiModel: 'auto',
   resume: '',
   jd: '以聯發科公開系統軟體職缺為情境參考：C／C++ 程式設計、作業系統、多執行緒、平台驗證與問題分析。以下題目由本專案設計，並非聯發科真實題庫或內部評分標準。',
+  focus: '',
 };
 
 import { CODING_CHALLENGES, ADVANCED_CODING_CHALLENGES } from './coding.js';
@@ -422,4 +423,27 @@ export function collectImprovementDigest(session = {}) {
     }
   });
   return { totalAnswered, feedbackCount, items };
+}
+
+export function buildFocusPrompt(session = {}, maxLength = 2000) {
+  const { items } = collectImprovementDigest(session);
+  if (!items.length || maxLength <= 0) return '';
+  const header = '上次練習待加強重點（請優先針對這些面向出題與追問）：';
+  const seen = new Set();
+  const lines = [header];
+  for (const item of items) {
+    const key = `${item.point}\0${item.suggestion}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const titlePart = item.title ? `《${item.title}》` : '';
+    const detail = item.suggestion ? `：${item.suggestion}` : '';
+    const line = `- ${titlePart}${item.point}${detail}`;
+    const candidate = [...lines, line].join('\n');
+    if (candidate.length > maxLength) {
+      if (lines.length === 1) return candidate.slice(0, maxLength);
+      break;
+    }
+    lines.push(line);
+  }
+  return lines.length > 1 ? lines.join('\n') : '';
 }

@@ -395,3 +395,17 @@ test('plan syncs coding question code field to starterCode.python so solutions c
   const out=await res.json();
   assert.equal(out.data.questions[0].code,qWithLeak.starterCode.python);
 });
+
+test('plan forwards profile.focus to upstream instructions/input and rejects focus over 2000 chars',async()=>{
+  let sentBody;
+  const api=handler({},async(_url,options)=>{sentBody=JSON.parse(options.body);return responseData({questions:[{...question,id:'q_focus-1'}]});});
+  const okRes=await api(request({...body,action:'plan',requestId:'focus-ok',profile:{...profile,focus:'加強空指標與邊界條件分析'},questions:[]}));
+  assert.equal(okRes.status,200);
+  assert.ok(sentBody.instructions.includes('profile.focus'));
+  const sentInput=JSON.parse(sentBody.input);
+  assert.equal(sentInput.profile.focus,'加強空指標與邊界條件分析');
+
+  const tooLong=await api(request({...body,action:'plan',requestId:'focus-long',profile:{...profile,focus:'f'.repeat(2001)},questions:[]}));
+  assert.equal(tooLong.status,400);
+  assert.equal((await tooLong.json()).error.code,'INVALID_INPUT');
+});
