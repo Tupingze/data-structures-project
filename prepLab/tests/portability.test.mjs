@@ -75,3 +75,18 @@ test('voiceLog and voiceCompleted roundtrip cleanly and reject invalid entries',
   badFlag.history[0].answers[0].voiceCompleted='yes';
   assert.throws(()=>validateState(badFlag),/語音完成狀態/);
 });
+
+test('live mode and liveRawPack roundtrip cleanly in backups and reject invalid modes',async()=>{
+  const s=fixture();
+  s.profile.mode='live';
+  s.history[0].mode='live';
+  s.history[0].liveRawPack='=== Q1 ===\n【主回答】\n測試紀錄包';
+  const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+  assert.equal(parsed.state.profile.mode,'live');
+  assert.equal(parsed.state.history[0].mode,'live');
+  assert.equal(parsed.state.history[0].liveRawPack,s.history[0].liveRawPack);
+
+  const badMode=fixture();
+  badMode.history[0].mode='hacked';
+  assert.throws(()=>validateState(badMode),/練習模式/);
+});

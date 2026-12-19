@@ -44,6 +44,7 @@ function profile(value) {
     if (value[key] !== undefined) text(value[key], `面試背景 ${key}`, key === 'resume' || key === 'jd' ? 30000 : 300);
   }
   if (value.focus !== undefined) text(value.focus, '面試背景 focus', 2000);
+  if (value.mode !== undefined && !['demo', 'ai', 'live'].includes(value.mode)) fail('練習模式格式不正確。');
   if (value.aiProvider !== undefined && !['auto', 'openai', 'gemini'].includes(value.aiProvider)) fail('AI 供應商格式不正確。');
   if (value.aiModel !== undefined) text(value.aiModel, 'AI 模型', 100);
   if (value.count !== undefined && (!Number.isInteger(value.count) || value.count < 1 || value.count > 100)) fail('練習題數格式不正確。');
@@ -166,6 +167,8 @@ function session(value, active) {
   if (!Number.isInteger(value.index) || value.index < 0 || value.index >= value.questions.length) fail('面試題目進度格式不正確。');
   if (value.elapsed !== undefined && (!Number.isFinite(value.elapsed) || value.elapsed < 0)) fail('面試計時格式不正確。');
   if (value.paused !== undefined && typeof value.paused !== 'boolean') fail('面試暫停狀態格式不正確。');
+  if (value.mode !== undefined && !['demo', 'ai', 'live'].includes(value.mode)) fail('練習模式格式不正確。');
+  if (value.liveRawPack !== undefined) text(value.liveRawPack, 'Live 紀錄包原文', 120000);
   if (!Array.isArray(value.answers) || value.answers.length > value.questions.length) fail('面試回答數量不正確。');
   const answered = new Set();
   for (const a of value.answers) {

@@ -4,6 +4,7 @@ import {
   DEFAULT_QUESTIONS, QUESTION_BANK, DEFAULT_PROFILE, buildQueue,
   analyzeAnswer, compareAnswers, summarizeSession, ensureDraft, collectImprovementDigest, buildFocusPrompt,
   latestExecutionForLanguage, feedbackExecutionNote, formatAiErrorMessage, deriveVoiceStage,
+  LIVE_EXPORT_TRIGGER_TEXT, buildLiveInterviewPrompt, parseLiveTranscriptPack,
 } from '../dist/domain.js';
 
 test('question seed has seven unique editable scenarios, including three-language coding challenges', () => {
@@ -316,4 +317,68 @@ test('deriveVoiceStage transitions cleanly across all 5 interview phases, reconn
   const completedLast = deriveVoiceStage({ connected: false, voiceStatus: 'disconnected', voiceCompleted: true, isLastQuestion: true, paused: true });
   assert.equal(completedLast.primaryLabel, '完成並查看回顧');
   assert.equal(completedLast.primaryDisabled, true);
+});
+
+test('buildLiveInterviewPrompt packs context, focus, questions, anti-rewrite rule, and === Qn === template', () => {
+  const prompt = buildLiveInterviewPrompt({
+    profile: {
+      name: '小王',
+      role: '韌體工程師',
+      difficulty: '進階',
+      jd: '熟悉 C/C++ 與 RTOS',
+      resume: '曾實作 SPI driver',
+      focus: '加強中斷安全與邊界條件',
+    },
+    questions: DEFAULT_QUESTIONS.slice(0, 2),
+  });
+  assert.match(prompt, /韌體工程師/);
+  assert.match(prompt, /進階/);
+  assert.match(prompt, /熟悉 C\/C\+\+ 與 RTOS/);
+  assert.match(prompt, /曾實作 SPI driver/);
+  assert.match(prompt, /加強中斷安全與邊界條件/);
+  assert.match(prompt, /Q1\. 【/);
+  assert.match(prompt, /Q2\. 【/);
+  assert.match(prompt, /嚴格禁止潤飾/);
+  assert.match(prompt, /=== Q1 ===/);
+  assert.match(prompt, /=== Q2 ===/);
+  assert.ok(LIVE_EXPORT_TRIGGER_TEXT.includes('=== Q1 ==='));
+});
+
+test('parseLiveTranscriptPack parses fenced/unfenced packs, cleans placeholders, and handles alternate headings', () => {
+  const qs = DEFAULT_QUESTIONS.slice(0, 3);
+  const raw = [
+    '這是面試官為你整理的紀錄包：',
+    '```text',
+    '=== Q1 ===',
+    '【主回答】',
+    '我負責 SPI driver 的緩衝區設計。',
+    '【AI追問】',
+    '如果中斷重複觸發怎麼辦？',
+    '【追問回答】',
+    '我會用 ring buffer 並加上 atomic index。',
+    '',
+    '## Q2：找出陣列邊界問題',
+    '主回答：把 <= 改成 <，避免越界讀取。',
+    'AI追問：（無）',
+    '追問回答：（未作答）',
+    '',
+    '第 3 題',
+    '指標回傳區域變數會變成懸空指標。',
+    '```',
+  ].join('\n');
+
+  const parsed = parseLiveTranscriptPack(raw, qs);
+  assert.equal(parsed.matchedSections, 3);
+  assert.equal(parsed.parsedCount, 3);
+  assert.equal(parsed.entries[0].text, '我負責 SPI driver 的緩衝區設計。');
+  assert.equal(parsed.entries[0].followupPrompt, '如果中斷重複觸發怎麼辦？');
+  assert.equal(parsed.entries[0].followupText, '我會用 ring buffer 並加上 atomic index。');
+  assert.equal(parsed.entries[1].text, '把 <= 改成 <，避免越界讀取。');
+  assert.equal(parsed.entries[1].followupPrompt, '');
+  assert.equal(parsed.entries[1].followupText, '');
+  assert.equal(parsed.entries[2].text, '指標回傳區域變數會變成懸空指標。');
+
+  const unformatted = parseLiveTranscriptPack('只有一般聊天內容，沒有分段標記', qs);
+  assert.equal(unformatted.matchedSections, 0);
+  assert.equal(unformatted.parsedCount, 0);
 });

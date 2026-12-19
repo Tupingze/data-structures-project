@@ -80,3 +80,14 @@
 .voice-edit-fields{display:grid;gap:10px;margin-top:10px}
 .voice-edit-fields textarea{width:100%;resize:vertical;border:1px solid #d7e0d5;border-radius:8px;background:#fff;padding:10px 12px;font-size:13px;line-height:1.65;color:var(--ink)}
 @media(max-width:640px){.voice-workspace{padding:14px}.voice-stepper{gap:4px}.voice-step{font-size:9px}.voice-log{max-height:260px}}
+.live-room{display:grid;gap:18px}
+.live-step-panel{display:grid;gap:12px}
+.live-question-chips{display:flex;flex-wrap:wrap;gap:6px}
+.live-prompt-preview>summary{margin-top:0;font-size:12px;font-weight:600;color:#486053}
+.live-prompt-box{margin:10px 0 0;padding:12px 14px;border-radius:8px;border:1px solid #d7e1d5;background:#f7faf5;color:var(--ink);font:12px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+.live-question-cards{display:grid;gap:12px}
+.live-q-card{padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:#fafbf8;display:grid;gap:10px}
+.live-q-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.live-q-head h3{font-size:15px;margin-bottom:6px}
+.live-q-fields{display:grid;gap:10px}
+.live-finish-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border)}

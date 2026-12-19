@@ -62,12 +62,12 @@ export function createFeatures(h) {
     if(opts[0]) opts[0].textContent=def?`自動選擇（目前預設：${providerLabel(def)}）`:'自動選擇（依後端設定）';
     if(opts[1]) opts[1].textContent=pGemini?`Google Gemini（${pGemini.configured?'已設定':'尚未設定'} · 預設 ${pGemini.textModel}）`:'Google Gemini（免費額度文字面試）';
     if(opts[2]) opts[2].textContent=pOpenAI?`OpenAI（${pOpenAI.configured?'已設定':'尚未設定'} · 預設 ${pOpenAI.textModel}）`:'OpenAI（GPT 文字＋即時語音）';
-    const isAi=modeEl.value==='ai';
-    providerField.hidden=!isAi;
+    const mode=modeEl.value||'demo',isAi=mode==='ai',isLive=mode==='live';
+    providerField.hidden=!(isAi||isLive);
     const selected=providerEl.value||'auto',resolved=resolveClientProvider(selected);
     const activeProvider=['gemini','openai'].includes(selected)?selected:resolved;
     if(modelField&&modelEl) {
-      modelField.hidden=!isAi||!activeProvider;
+      modelField.hidden=!(isAi||isLive)||!activeProvider;
       if(activeProvider) {
         const list=modelsFor(activeProvider);
         const defaultModel=(activeProvider==='gemini'?pGemini?.textModel:pOpenAI?.textModel)||list[0]||'';
@@ -79,7 +79,11 @@ export function createFeatures(h) {
     const chosenModel=activeProvider?(modelEl?.value&&modelEl.value!=='auto'?modelEl.value:(activeProvider==='gemini'?pGemini?.textModel:pOpenAI?.textModel)||modelsFor(activeProvider)[0]):'';
     const gemFallbackHint=pGemini?.fallbackModels?.length?'（遇限流或 5xx 會自動切換備援模型並提示）':'';
     if(providerNote) {
-      if(selected==='gemini') {
+      if(isLive) {
+        if(health&&!health.configured) providerNote.textContent='Live 語音通話本身不需要 API 金鑰；後端尚未設定文字模型金鑰，回顧頁可先用規則式檢查。';
+        else if(resolved) providerNote.textContent=`語音對談完全在外部 Gemini／ChatGPT 進行（$0 API 費）；貼回紀錄包後，將由 ${providerLabel(resolved)}（${chosenModel}）在回顧頁進行獨立引文回饋。`;
+        else providerNote.textContent='語音對談完全在外部進行；此設定只決定回顧頁分析紀錄包時使用的文字模型。';
+      } else if(selected==='gemini') {
         if(pGemini&&!pGemini.configured) providerNote.textContent='後端尚未設定 GEMINI_API_KEY。選擇此項送出時會提示錯誤，請改用其他模式或先設定金鑰。';
         else if(!health?.realtimeConfigured) providerNote.textContent=`將使用 Google Gemini（${chosenModel}）進行文字出題、追問與回饋${gemFallbackHint}；即時語音需另外設定 OPENAI_API_KEY，目前可用本機錄音。`;
         else providerNote.textContent=`將使用 Google Gemini（${chosenModel}）進行文字面試${gemFallbackHint}；即時語音仍由 OpenAI Realtime 提供。`;
@@ -93,15 +97,18 @@ export function createFeatures(h) {
         else providerNote.textContent='自動依後端 .env 的 AI_PROVIDER 與可用金鑰決定供應商。';
       }
     }
-    const note=aside.querySelector('.note'),voiceDetail=aside.querySelectorAll('.detail-line b')[1];
+    const note=aside.querySelector('.note'),detailLines=aside.querySelectorAll('.detail-line b'),formatDetail=detailLines[0],voiceDetail=detailLines[1];
     if(note) {
-      if(!isAi) note.innerHTML='這是可操作的示範模式。題目採預設內容，履歷與職缺目前只保存為背景，尚未用 AI 個人化出題。錄音不會自動辨識，請同時輸入回答重點。';
+      if(isLive) note.innerHTML='Live 模式不消耗站內語音額度：PrepLab 會將你的背景、弱點與本場題目打包成嚴格的面試官指令包，讓你到自己的 Gemini Live 或 ChatGPT 語音對談；結束後貼回紀錄包，即可使用獨立引文回饋、待加強清單與重答比較。';
+      else if(!isAi) note.innerHTML='這是可操作的示範模式。題目採預設內容，履歷與職缺目前只保存為背景，尚未用 AI 個人化出題。錄音不會自動辨識，請同時輸入回答重點。';
       else if(resolved==='gemini') note.innerHTML='示範模式在本機操作。Gemini 模式會把履歷、職缺、題目、作答與程式送往 Google Gemini；若使用 Google AI Studio 免費層，請使用虛構資料。錄音與歷史可在設定中完整備份。';
       else if(resolved==='openai') note.innerHTML='示範模式在本機操作。OpenAI 模式會把履歷、職缺、題目、作答與程式送往 OpenAI；啟用語音時亦會傳送聲音。錄音與歷史可在設定中完整備份。';
       else note.innerHTML='示範模式在本機操作。AI 模式會把履歷、職缺、題目、作答與程式送往所選供應商（OpenAI 或 Gemini）；錄音與歷史可在設定中完整備份。';
     }
+    if(formatDetail) formatDetail.textContent=isLive?'Live 外部語音橋接':'程式與文字答辯';
     if(voiceDetail) {
-      if(!isAi) voiceDetail.textContent='本機錄音與回聽';
+      if(isLive) voiceDetail.textContent='使用自己的 Gemini / ChatGPT 語音';
+      else if(!isAi) voiceDetail.textContent='本機錄音與回聽';
       else if(resolved==='gemini') voiceDetail.textContent=health?.realtimeConfigured?'本機錄音／OpenAI 即時語音':'本機錄音與回聽（即時語音需 OpenAI Key）';
       else if(resolved==='openai') voiceDetail.textContent='錄音回聽／OpenAI 即時語音';
       else voiceDetail.textContent=health?.realtimeConfigured?'錄音回聽／OpenAI 即時語音':'本機錄音與回聽';
@@ -284,9 +291,9 @@ export function createFeatures(h) {
     if(location.hash==='#setup') {
       const aside=$('.side-summary');
       if(aside&&!$('#practice-mode')) {
-        aside.insertAdjacentHTML('afterbegin',`<label class="field"><span>練習模式</span><select id="practice-mode" name="mode"><option value="demo">示範練習（不呼叫 AI）</option><option value="ai">AI 面試（使用 API 額度）</option></select></label><label class="field" id="ai-provider-field"><span>AI 模型供應商</span><select id="ai-provider" name="aiProvider"><option value="auto"></option><option value="gemini"></option><option value="openai"></option></select><small id="ai-provider-note"></small></label><label class="field" id="ai-model-field"><span>使用模型</span><select id="ai-model" name="aiModel"></select></label>`);
+        aside.insertAdjacentHTML('afterbegin',`<label class="field"><span>練習模式</span><select id="practice-mode" name="mode"><option value="demo">示範練習（不呼叫 AI）</option><option value="live">Live 外部語音（用自己的 Gemini／ChatGPT，零語音額度）</option><option value="ai">AI 面試（站內 WebRTC 語音／API 額度）</option></select></label><label class="field" id="ai-provider-field"><span>AI 模型供應商</span><select id="ai-provider" name="aiProvider"><option value="auto"></option><option value="gemini"></option><option value="openai"></option></select><small id="ai-provider-note"></small></label><label class="field" id="ai-model-field"><span>使用模型</span><select id="ai-model" name="aiModel"></select></label>`);
         const prof=h.getState().profile;
-        $('#practice-mode').value=prof.mode||'demo';
+        $('#practice-mode').value=['demo','ai','live'].includes(prof.mode)?prof.mode:'demo';
         $('#ai-provider').value=['auto','gemini','openai'].includes(prof.aiProvider)?prof.aiProvider:'auto';
         $('#practice-mode').addEventListener('change',()=>syncSetupControls());
         $('#ai-provider').addEventListener('change',()=>syncSetupControls());

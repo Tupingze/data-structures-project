@@ -665,3 +665,154 @@ export function deriveVoiceStage({
     hint: '準備好後點擊開始說明你的想法與作法。',
   };
 }
+
+export const LIVE_EXPORT_TRIGGER_TEXT = '結束面試，請立刻依照約定的 === Q1 === 分段格式輸出本場完整紀錄包（忠實保留我的回答原話，不要潤飾、美化或補充我沒說過的技術名詞）。';
+
+export function buildLiveInterviewPrompt({ profile = {}, questions = [] } = {}) {
+  const role = asText(profile?.role).trim() || DEFAULT_PROFILE.role;
+  const difficulty = asText(profile?.difficulty).trim() || DEFAULT_PROFILE.difficulty;
+  const name = asText(profile?.name).trim();
+  const jd = asText(profile?.jd).trim();
+  const resume = asText(profile?.resume).trim();
+  const focus = asText(profile?.focus).trim();
+  const list = Array.isArray(questions) ? questions : [];
+
+  const profileLines = [
+    name ? `- 應試者稱呼：${name}` : '',
+    `- 目標職務：${role}`,
+    `- 難度偏好：${difficulty}`,
+    jd ? `- 職缺能力要求：\n${jd}` : '',
+    resume ? `- 應試者履歷與專案重點：\n${resume}` : '',
+    focus ? `- 本次優先加強方向（請優先在追問中檢驗）：\n${focus}` : '',
+  ].filter(Boolean).join('\n');
+
+  const questionBlocks = list.map((q, i) => {
+    const idx = i + 1;
+    const typeLabel = q?.kind === 'coding' ? '線上程式題（口頭說明思路、資料結構、複雜度與邊界條件即可）'
+      : q?.kind === 'code-review' ? '程式閱讀／分析題' : '技術與專案問答題';
+    const parts = [
+      `Q${idx}. 【${asText(q?.title).trim()}】（${asText(q?.category).trim()} · ${asText(q?.level).trim()} · ${typeLabel}）`,
+      `題幹：${asText(q?.prompt).trim()}`,
+      q?.code && q?.kind !== 'coding' ? `程式碼：\n\`\`\`\n${asText(q.code).trim()}\n\`\`\`` : '',
+      q?.followup ? `參考追問方向（勿直接照唸給應試者，請依回答臨場追問）：${asText(q.followup).trim()}` : '',
+    ].filter(Boolean);
+    return parts.join('\n');
+  }).join('\n\n');
+
+  const templateBlocks = list.map((_, i) => (
+    `=== Q${i + 1} ===\n【主回答】\n（忠實記錄應試者 Q${i + 1} 主回答原話或重點；若未作答請寫：（未作答））\n【AI追問】\n（記錄你對 Q${i + 1} 提出的追問；若無追問請寫：（無））\n【追問回答】\n（忠實記錄應試者對追問的回答；若無請寫：（未作答））`
+  )).join('\n\n');
+
+  return [
+    '你現在是一位專業、嚴謹但友善的台灣軟體／韌體技術面試官，正在進行一場模擬技術面試（本情境僅供練習，不代表任何公司官方立場或真實題庫）。',
+    '請全程使用繁體中文口語自然與我對話，像真人通話一樣有節奏。',
+    '',
+    '【應試者背景與本場情境】',
+    profileLines,
+    '',
+    `【本場指定題目（共 ${list.length} 題，請嚴格依序進行）】`,
+    questionBlocks || '（尚無題目）',
+    '',
+    '【面試進行規則】',
+    '1. 一次只問一題：請先簡短打招呼並直接提出 Q1，不要一開始就把所有題目一次列出來。',
+    '2. 每題等我回答完後，針對我沒講清楚的邊界條件、時間／空間複雜度、記憶體／並行安全或驗證方法，提出「最多 1 次」具體追問；我回答追問後簡短收尾並進入下一題。',
+    '3. 過程中禁止替我補充答案、禁止直接講出標準解法、禁止打分數，也不要空泛誇獎。',
+    '4. 請在心裡記下我每一題的實際口頭回答重點（包含我答錯、不確定或漏掉的地方），不要替我腦補修正。',
+    '',
+    '【結束與輸出紀錄包格式（極重要）】',
+    '當全部題目完成，或當我說「結束面試，請輸出紀錄包」時，請立刻停止角色扮演，只輸出下列單一純文字紀錄包，方便我貼回 PrepLab 進行獨立引文分析：',
+    '- 嚴格禁止潤飾、美化、擴寫或補充我沒講過的技術名詞；忠實還原我的回答原話與實際覆蓋程度。',
+    '- 請務必保留 === Q1 === 等分段標記與三個小標：',
+    '',
+    templateBlocks || '=== Q1 ===\n【主回答】\n（未作答）\n【AI追問】\n（無）\n【追問回答】\n（未作答）',
+    '',
+    '如果你已理解規則，請直接用面試官身分簡短開場，並提出 Q1。',
+  ].join('\n');
+}
+
+function cleanLiveField(raw) {
+  const s = asText(raw).trim();
+  if (!s) return '';
+  if (/^[（(]?(?:未作答|無|略|無補充|無追問|N\/A|none)[）)]?$/i.test(s) || s === '-') return '';
+  return s;
+}
+
+export function parseLiveTranscriptPack(rawText, questions = []) {
+  const list = Array.isArray(questions) ? questions : [];
+  const text = asText(rawText)
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .filter((line) => !/^\s*```[^\n]*\s*$/.test(line))
+    .join('\n')
+    .trim();
+
+  const headerRe = /^\s*(?:={2,}\s*|#{1,4}\s*|\*\*\s*)?(?:Q\s*(\d+)|第\s*(\d+)\s*題)(?:\s*[:：\-—=\s.*].*|\s*\**\s*)$/i;
+  const sections = new Map();
+  let currentIndex = null;
+  let buffer = [];
+
+  const flush = () => {
+    if (currentIndex !== null && currentIndex >= 1 && currentIndex <= list.length) {
+      const prev = sections.get(currentIndex);
+      const chunk = buffer.join('\n').trim();
+      sections.set(currentIndex, prev ? `${prev}\n${chunk}`.trim() : chunk);
+    }
+    buffer = [];
+  };
+
+  for (const line of text.split('\n')) {
+    const match = line.match(headerRe);
+    if (match) {
+      const num = Number(match[1] || match[2]);
+      if (Number.isInteger(num) && num >= 1 && num <= list.length) {
+        flush();
+        currentIndex = num;
+        continue;
+      }
+    }
+    if (currentIndex !== null) buffer.push(line);
+  }
+  flush();
+
+  const markerRe = /^\s*(?:[【\[]\s*(主回答|AI\s*追問|追問|追問回答|追問補充)\s*[】\]]|(主回答|AI\s*追問|追問|追問回答|追問補充)\s*[:：])\s*(.*)$/i;
+  const entries = list.map((q, i) => {
+    const idx = i + 1;
+    const rawSection = sections.get(idx) || '';
+    let activeField = 'text';
+    const buckets = { text: [], followupPrompt: [], followupText: [] };
+
+    for (const line of rawSection.split('\n')) {
+      const m = line.match(markerRe);
+      if (m) {
+        const tag = (m[1] || m[2] || '').replace(/\s+/g, '').toLowerCase();
+        const rest = m[3] || '';
+        if (tag === '主回答') activeField = 'text';
+        else if (tag === 'ai追問' || tag === '追問') activeField = 'followupPrompt';
+        else activeField = 'followupText';
+        if (rest.trim()) buckets[activeField].push(rest);
+        continue;
+      }
+      buckets[activeField].push(line);
+    }
+
+    const mainText = cleanLiveField(buckets.text.join('\n'));
+    const followupPrompt = cleanLiveField(buckets.followupPrompt.join('\n'));
+    const followupText = cleanLiveField(buckets.followupText.join('\n'));
+    return {
+      index: idx,
+      questionId: asText(q?.id),
+      title: asText(q?.title),
+      text: mainText,
+      followupPrompt,
+      followupText,
+      hasContent: Boolean(mainText || followupText),
+    };
+  });
+
+  return {
+    parsedCount: entries.filter((e) => e.hasContent).length,
+    matchedSections: sections.size,
+    total: list.length,
+    entries,
+  };
+}
