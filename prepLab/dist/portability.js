@@ -205,6 +205,13 @@ export function validateState(state) {
     const ids = session(state.active, true);
     sessions.set(state.active.id, ids);
   }
+  if (state.pinnedQuestionIds !== undefined) {
+    if (!Array.isArray(state.pinnedQuestionIds) || state.pinnedQuestionIds.length > 5) fail('自選待練題目清單最多 5 題。');
+    state.pinnedQuestionIds.forEach((qid) => identifier(qid, '自選題目編號'));
+  }
+  if (state.interviewTargetDate !== undefined && state.interviewTargetDate !== '') {
+    if (typeof state.interviewTargetDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(state.interviewTargetDate)) fail('目標面試日期格式不正確。');
+  }
   return sessions;
 }
 

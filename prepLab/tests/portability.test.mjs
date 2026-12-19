@@ -114,6 +114,18 @@ test('interviewLanguage, recordingDurationSec, and languagePolish roundtrip clea
 test('question companyId roundtrips safely in backups',async()=>{
   const s=fixture();
   s.questions[0].companyId='mediatek';
+  s.pinnedQuestionIds=[s.questions[0].id];
+  s.interviewTargetDate='2026-12-25';
   const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
   assert.equal(parsed.state.questions[0].companyId,'mediatek');
+  assert.deepEqual(parsed.state.pinnedQuestionIds,[s.questions[0].id]);
+  assert.equal(parsed.state.interviewTargetDate,'2026-12-25');
+
+  const badDate=fixture();
+  badDate.interviewTargetDate='2026/12/25';
+  assert.throws(()=>validateState(badDate),/目標面試日期/);
+
+  const tooManyPins=fixture();
+  tooManyPins.pinnedQuestionIds=['a','b','c','d','e','f'];
+  assert.throws(()=>validateState(tooManyPins),/最多 5 題/);
 });

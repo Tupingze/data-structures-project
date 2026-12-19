@@ -98,7 +98,7 @@ export function createFeatures(h) {
         else providerNote.textContent='自動依後端 .env 的 AI_PROVIDER 與可用金鑰決定供應商。';
       }
     }
-    const note=aside.querySelector('.note'),detailLines=aside.querySelectorAll('.detail-line b'),formatDetail=detailLines[0],voiceDetail=detailLines[1];
+    const note=aside.querySelector('.note'),formatDetail=aside.querySelector('[data-detail="format"]'),voiceDetail=aside.querySelector('[data-detail="voice"]');
     if(note) {
       if(isLive) note.innerHTML='Live 模式不消耗站內語音額度：PrepLab 會將你的背景、弱點與本場題目打包成嚴格的面試官指令包，讓你到自己的 Gemini Live 或 ChatGPT 語音對談；結束後貼回紀錄包，即可使用獨立引文回饋、待加強清單與重答比較。';
       else if(!isAi) note.innerHTML='這是可操作的示範模式。題目採預設內容，履歷與職缺目前只保存為背景，尚未用 AI 個人化出題。錄音不會自動辨識，請同時輸入回答重點。';

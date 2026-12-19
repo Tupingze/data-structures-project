@@ -6,6 +6,7 @@ import {
   latestExecutionForLanguage, feedbackExecutionNote, formatAiErrorMessage, deriveVoiceStage,
   LIVE_EXPORT_TRIGGER_TEXT, buildLiveInterviewPrompt, parseLiveTranscriptPack,
   computeCrossSessionStats, buildCrossSessionFocusPrompt,
+  sanitizePinnedIds, movePinnedId, computeDaysUntil, computePrepJourney,
 } from '../dist/domain.js';
 import {
   COMPANIES, getCompanyById, getAvailableCompanies, getCompanyLabel, questionMatchesCompany,
@@ -488,4 +489,41 @@ test('cross-session stats aggregate coding pass rate and recurring weaknesses', 
   assert.equal(stats.topWeaknesses[0].count, 2);
   assert.ok(buildCrossSessionFocusPrompt(stats).includes('邊界條件'));
   assert.ok(buildLiveInterviewPrompt({ profile: { interviewLanguage: 'en' }, questions: [] }).includes('engineering English'));
+});
+
+test('pinned question queue helpers and prep journey planner compute honest next steps', () => {
+  const qs = [{ id: 'q1' }, { id: 'q2' }, { id: 'q3' }, { id: 'q4' }, { id: 'q5' }, { id: 'q6' }];
+  assert.deepEqual(sanitizePinnedIds(['q2', 'q2', 'missing', 'q1', 'q3', 'q4', 'q5', 'q6'], qs), ['q2', 'q1', 'q3', 'q4', 'q5']);
+  assert.deepEqual(movePinnedId(['q1', 'q2', 'q3'], 'q2', -1), ['q2', 'q1', 'q3']);
+  assert.deepEqual(movePinnedId(['q1', 'q2', 'q3'], 'q2', 1), ['q1', 'q3', 'q2']);
+  assert.deepEqual(movePinnedId(['q1', 'q2'], 'q1', -1), ['q1', 'q2']);
+
+  const now = new Date(2026, 11, 20);
+  assert.equal(computeDaysUntil('2026-12-22', now), 2);
+  assert.equal(computeDaysUntil('2026-12-20', now), 0);
+  assert.equal(computeDaysUntil('bad-date', now), null);
+
+  const company = getCompanyById('mediatek');
+  const fresh = computePrepJourney({ selectedCompany: 'mediatek', questions: qs, history: [], interviewTargetDate: '2026-12-21', pinnedQuestionIds: ['q1', 'q2'] }, company, now);
+  assert.equal(fresh.completedCount, 0);
+  assert.equal(fresh.daysLeft, 1);
+  assert.equal(fresh.pinnedCount, 2);
+  assert.ok(fresh.urgentNote.includes('倒數 1 天'));
+  assert.equal(fresh.recommended.step, 1);
+
+  const activeSession = computePrepJourney({ selectedCompany: 'mediatek', questions: qs, active: { id: 's1' }, history: [] }, company, now);
+  assert.equal(activeSession.recommended.ctaAction, 'resume');
+
+  const doneChecklist = Object.fromEntries(company.checklist.map((item) => [item.id, true]));
+  const progressed = computePrepJourney({
+    selectedCompany: 'mediatek',
+    questions: qs,
+    guideChecklist: { mediatek: doneChecklist },
+    history: [{ id: 'h1', questions: [{ id: 'q1' }], answers: [{ questionId: 'q1', executionHistory: [{ results: [{ passed: true }] }], aiFeedback: { data: { improvements: [{ point: '邊界', suggestion: '補空輸入' }] } } }], profile: { interviewLanguage: 'bilingual' } }],
+  }, company, now);
+  assert.equal(progressed.stages[0].status, 'done');
+  assert.equal(progressed.stages[1].status, 'done');
+  assert.equal(progressed.stages[2].status, 'done');
+  assert.equal(progressed.recommended.step, 4);
+  assert.equal(progressed.recommended.ctaAction, 'practice-top-weaknesses');
 });

@@ -529,6 +529,158 @@ export function buildCrossSessionFocusPrompt(stats, maxLength = 2000) {
   return lines.length > 1 ? lines.join('\n') : '';
 }
 
+export const MAX_PINNED_QUESTIONS = 5;
+
+export function sanitizePinnedIds(ids = [], questions = []) {
+  const valid = new Set((Array.isArray(questions) ? questions : []).map((q) => q?.id).filter(Boolean));
+  const out = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    if (typeof id !== 'string' || !id || out.includes(id)) continue;
+    if (valid.size > 0 && !valid.has(id)) continue;
+    out.push(id);
+    if (out.length >= MAX_PINNED_QUESTIONS) break;
+  }
+  return out;
+}
+
+export function movePinnedId(ids = [], id, direction = 0) {
+  const list = [...(Array.isArray(ids) ? ids : [])];
+  const idx = list.indexOf(id);
+  const nextIdx = idx + (direction < 0 ? -1 : 1);
+  if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return list;
+  [list[idx], list[nextIdx]] = [list[nextIdx], list[idx]];
+  return list;
+}
+
+export function computeDaysUntil(targetDateStr, now = new Date()) {
+  if (typeof targetDateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(targetDateStr)) return null;
+  const [y, m, d] = targetDateStr.split('-').map(Number);
+  const target = new Date(y, m - 1, d);
+  if (!Number.isFinite(target.getTime()) || target.getFullYear() !== y || target.getMonth() !== m - 1 || target.getDate() !== d) return null;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target.getTime() - today.getTime()) / 86400000);
+}
+
+export function computePrepJourney(state = {}, company = {}, now = new Date()) {
+  const history = Array.isArray(state?.history) ? state.history : [];
+  const companyId = company?.id || state?.selectedCompany || 'mediatek';
+  const checklist = Array.isArray(company?.checklist) ? company.checklist : [];
+  const checkedMap = state?.guideChecklist?.[companyId] || {};
+  const checkDone = checklist.filter((item) => Boolean(checkedMap[item.id])).length;
+  const checkTotal = checklist.length;
+  const hasGuideResearch = Boolean(state?.guideResearch?.[companyId]?.data?.summary);
+  const hasEnglishResearch = Boolean(state?.englishResearch?.[companyId]?.data?.summary);
+  const pinnedIds = sanitizePinnedIds(state?.pinnedQuestionIds, state?.questions);
+  const daysLeft = computeDaysUntil(state?.interviewTargetDate, now);
+  const stats = computeCrossSessionStats(history);
+
+  const hasPassedCoding = stats.codingCasesPassed > 0;
+  const hasEnglishSession = history.some((s) => ['bilingual', 'en'].includes(s?.profile?.interviewLanguage));
+  const latestSession = history[0] || null;
+  const latestPendingFeedback = latestSession
+    ? (latestSession.answers || []).filter((a) => !a?.aiFeedback).length
+    : 0;
+
+  const stage1Status = checkTotal > 0 && checkDone === checkTotal
+    ? 'done'
+    : (checkDone > 0 || hasGuideResearch) ? 'active' : 'pending';
+  const stage2Status = history.length >= 1
+    ? 'done'
+    : state?.active ? 'active' : 'pending';
+  const stage3Status = (hasPassedCoding && (hasEnglishSession || hasEnglishResearch))
+    ? 'done'
+    : (hasPassedCoding || hasEnglishSession || hasEnglishResearch) ? 'active' : 'pending';
+  const stage4Status = (history.length >= 2 && stats.totalRetakes >= 1 && latestPendingFeedback === 0)
+    ? 'done'
+    : history.length >= 1 ? 'active' : 'pending';
+
+  const stages = [
+    {
+      step: 1,
+      id: 'guide',
+      title: '確認公司與行前清單',
+      status: stage1Status,
+      tasks: [
+        { label: `行前清單 ${checkDone} / ${checkTotal}`, done: checkTotal > 0 && checkDone === checkTotal },
+        { label: hasGuideResearch ? '已整理公開面經' : '整理公開面經（可選）', done: hasGuideResearch },
+      ],
+      ctaLabel: checkDone < checkTotal ? '前往面試須知' : '檢視面試須知',
+      ctaHref: '#guide',
+      ctaAction: null,
+    },
+    {
+      step: 2,
+      id: 'simulate',
+      title: '跑完第一場模擬面試',
+      status: stage2Status,
+      tasks: [
+        { label: state?.active ? '有一場進行中的練習' : `已完成 ${history.length} 場模擬`, done: history.length >= 1 },
+        { label: pinnedIds.length ? `已自選 ${pinnedIds.length} 題待練` : '可於題庫自選指定題目', done: pinnedIds.length > 0 || history.length >= 1 },
+      ],
+      ctaLabel: state?.active ? '繼續練習' : (pinnedIds.length ? `用自選 ${pinnedIds.length} 題開練` : '開始面試'),
+      ctaHref: state?.active ? null : (pinnedIds.length ? null : '#setup'),
+      ctaAction: state?.active ? 'resume' : (pinnedIds.length ? 'start-pinned-setup' : null),
+    },
+    {
+      step: 3,
+      id: 'skills',
+      title: '補齊程式實戰與英文',
+      status: stage3Status,
+      tasks: [
+        { label: hasPassedCoding ? `測資通過 ${stats.codingCasesPassed} / ${stats.codingCasesTotal}` : '尚未有程式題測資通過紀錄', done: hasPassedCoding },
+        { label: (hasEnglishSession || hasEnglishResearch) ? '已做英文查詢或雙語模擬' : '尚未練英文口說或查詢要求', done: hasEnglishSession || hasEnglishResearch },
+      ],
+      ctaLabel: !hasPassedCoding ? '去練程式挑戰' : '前往英文練習',
+      ctaHref: !hasPassedCoding ? null : '#english',
+      ctaAction: !hasPassedCoding ? 'guide-start-coding' : null,
+    },
+    {
+      step: 4,
+      id: 'iterate',
+      title: '針對弱點重答與收斂',
+      status: stage4Status,
+      tasks: [
+        { label: stats.topWeaknesses.length ? `已彙整 ${stats.topWeaknesses.length} 項高頻弱點` : (latestPendingFeedback > 0 ? `最新一場有 ${latestPendingFeedback} 題待生成 AI 回饋` : '完成 AI 回饋後自動統計'), done: stats.topWeaknesses.length > 0 },
+        { label: `已完成重答 ${stats.totalRetakes} 次`, done: stats.totalRetakes >= 1 },
+      ],
+      ctaLabel: stats.topWeaknesses.length ? '針對弱點再練一場' : (latestSession ? '前往最新回顧' : '先完成第一場'),
+      ctaHref: null,
+      ctaAction: stats.topWeaknesses.length ? 'practice-top-weaknesses' : (latestSession ? 'report' : null),
+      ctaId: !stats.topWeaknesses.length && latestSession ? latestSession.id : null,
+    },
+  ];
+
+  let nextStage = stages.find((st) => st.status !== 'done') || stages[stages.length - 1];
+  // Prioritize resuming an active unfinished session over everything else.
+  if (state?.active) nextStage = stages[1];
+  // Prioritize urgent days-left advice when interview is within 2 days.
+  let urgentNote = '';
+  if (daysLeft !== null) {
+    if (daysLeft < 0) urgentNote = `目標日期已過（${state.interviewTargetDate}），可更新或清除。`;
+    else if (daysLeft === 0) urgentNote = '就是今天：建議快速確認行前清單、反問主管問題與設備。';
+    else if (daysLeft <= 2) urgentNote = `倒數 ${daysLeft} 天：建議優先用「自選題目」複習最擔心的 3–5 題，並完成行前清單。`;
+    else urgentNote = `距離目標面試還有 ${daysLeft} 天。`;
+  }
+
+  return {
+    daysLeft,
+    urgentNote,
+    pinnedCount: pinnedIds.length,
+    completedCount: stages.filter((st) => st.status === 'done').length,
+    totalStages: stages.length,
+    stages,
+    recommended: {
+      step: nextStage.step,
+      title: nextStage.title,
+      reason: nextStage.tasks.filter((t) => !t.done).map((t) => t.label).join('、') || '各階段均已達成，可持續用弱點重練維持手感。',
+      ctaLabel: nextStage.ctaLabel,
+      ctaHref: nextStage.ctaHref,
+      ctaAction: nextStage.ctaAction,
+      ctaId: nextStage.ctaId || null,
+    },
+  };
+}
+
 export function latestExecutionForLanguage(executionHistory, language = 'python') {
   if (!Array.isArray(executionHistory) || !executionHistory.length) return null;
   for (let i = executionHistory.length - 1; i >= 0; i--) {
