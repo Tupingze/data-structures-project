@@ -6,7 +6,7 @@ import { collectImprovementDigest, buildFocusPrompt, feedbackExecutionNote, form
 
 export function createFeatures(h) {
   let health = null, busy = false, voice = null, voiceStatus = 'disconnected', audioWrites = Promise.resolve(), voiceClosing = Promise.resolve();
-  let roomInputMode = 'voice', autoplayBlocked = false, liveAiDelta = null, replayAudio = null, playingAudioKey = null, connectSeq = 0;
+  let autoplayBlocked = false, liveAiDelta = null, replayAudio = null, playingAudioKey = null, connectSeq = 0;
   const aiAudioURLs = new Map();
   const E = h.esc, $ = s => document.querySelector(s);
   const labels = { disconnected:'尚未連線',connecting:'連線中',ready:'準備就緒',listening:'正在收音',processing:'處理回答中',speaking:'面試官說話中' };
@@ -132,7 +132,7 @@ export function createFeatures(h) {
     document.querySelectorAll('[data-action="voice-replay"]').forEach(btn => {
       const key = btn.dataset.audioKey || '';
       const active = playingAudioKey === key;
-      btn.textContent = key.startsWith('ai:') ? (active ? '⏸ 暫停重播' : '▶ 重播這句') : (active ? '⏸ 暫停播放' : '▶ 回聽我的錄音');
+      btn.textContent = key.startsWith('ai:') ? (active ? '⏸ 暫停重播' : '▶ 重播這句') : (active ? '⏸ 暫停播放' : '▶ 重播回答');
       btn.classList.toggle('is-playing', active);
     });
   }
@@ -199,12 +199,8 @@ export function createFeatures(h) {
     const label = btn.dataset.baseLabel || '結束回答';
     btn.textContent = `${label} · ${formatClock(voice.startedAt)}`;
   }
-  function paintVoiceWorkspace() {
-    const ws = $('#voice-workspace');
-    const s = h.current(), q = h.question(), d = h.draft();
-    if (!ws || !s || !q || !d) return;
-    const wasOpen = $('.voice-transcript-edit')?.open;
-    const stage = deriveVoiceStage({
+  function buildAiStage(s, q, d) {
+    return deriveVoiceStage({
       connected: Boolean(voice && !voice.closed),
       voiceStatus,
       recording: Boolean(voice?.recording),
@@ -215,46 +211,144 @@ export function createFeatures(h) {
       paused: Boolean(s.paused),
       isLastQuestion: s.index === s.questions.length - 1,
     });
-    const steps = ['連線聽題', '主回答', 'AI 追問', '回答追問', '完成'];
-    const stepperHTML = `<ol class="voice-stepper" aria-label="語音面試階段">${steps.map((name, idx) => {
-      const n = idx + 1;
-      const done = stage.phase === 'completed' || n < stage.step;
-      const active = stage.phase !== 'completed' && n === stage.step;
-      return `<li class="voice-step${done ? ' is-done' : ''}${active ? ' is-active' : ''}"><span class="voice-step-dot">${done ? '✓' : n}</span><span>${name}</span></li>`;
-    }).join('')}</ol>`;
-    const entries = Array.isArray(d.voiceLog) && d.voiceLog.length ? [...d.voiceLog] : [
-      ...(d.text?.trim() ? [{ id: 'user-main', role: 'user', purpose: 'main', text: d.text }] : []),
-      ...(d.followupShown && d.followupPrompt ? [{ id: 'text-followup', role: 'ai', purpose: 'followup', text: d.followupPrompt }] : []),
-      ...(d.followupText?.trim() ? [{ id: 'user-followup', role: 'user', purpose: 'followup', text: d.followupText }] : []),
-    ];
+  }
+  function paintStreamFeed(opts = {}) {
+    const feed = $('#room-feed');
+    const s = h.current(), q = h.question(), d = h.draft();
+    if (!feed || !s || !q || !d || s.mode !== 'ai' || q.kind === 'coding') return;
+    const roomProvider = s.planMeta?.provider || resolveClientProvider(s.profile?.aiProvider);
+    const label = providerLabel(roomProvider);
+    const rtReady = !health || Boolean(health.realtimeConfigured);
+    const stage = opts.stage || buildAiStage(s, q, d);
+    const isConnected = Boolean(voice && !voice.closed);
+    const entries = Array.isArray(d.voiceLog) && d.voiceLog.length ? [...d.voiceLog] : [];
+    const hasLogUserMain = entries.some(item => item.role === 'user' && item.purpose === 'main');
+    const hasLogAiFollowup = entries.some(item => item.role === 'ai' && item.purpose === 'followup');
+    const hasLogUserFollowup = entries.some(item => item.role === 'user' && item.purpose === 'followup');
+    const mainAudioKey = `${s.id}:${q.id}:main`, followupAudioKey = `${s.id}:${q.id}:followup`;
+    if (!hasLogUserMain && (d.text?.trim() || h.audioURLs.has(mainAudioKey))) {
+      entries.push({ id: 'user-main', role: 'user', purpose: 'main', text: d.text });
+    }
+    if (!hasLogAiFollowup && d.followupShown && d.followupPrompt?.trim()) {
+      entries.push({ id: 'text-followup', role: 'ai', purpose: 'followup', text: d.followupPrompt });
+    }
+    if (!hasLogUserFollowup && (d.followupText?.trim() || h.audioURLs.has(followupAudioKey))) {
+      entries.push({ id: 'user-followup', role: 'user', purpose: 'followup', text: d.followupText });
+    }
     if (liveAiDelta?.text?.trim() && !entries.some(item => item.id === liveAiDelta.id)) {
       entries.push({ ...liveAiDelta, role: 'ai', streaming: true });
     }
+    const statusPillClass = (isConnected && (voiceStatus === 'listening' || voiceStatus === 'speaking' || voiceStatus === 'processing'))
+      ? 'stream-status-pill is-live'
+      : 'stream-status-pill';
+    const openingStatus = rtReady ? stage.statusText : `${label} 文字面試`;
+    const disconnectBtn = stage.showDisconnect
+      ? '<button type="button" class="stream-disconnect-link" data-action="voice-close">結束語音</button>'
+      : '';
+    const parts = [];
+    if (autoplayBlocked) {
+      parts.push(`<div class="voice-autoplay-banner"><span>瀏覽器暫停了語音自動播放，點擊即可聽見面試官聲音。</span><button type="button" class="btn small primary" data-action="voice-play">點此開啟面試官聲音</button></div>`);
+    }
+    const hasAiQuestion = entries.some(item => item.role === 'ai' && item.purpose === 'question');
+    if (!hasAiQuestion) {
+      const openingText = rtReady
+        ? '點擊下方「開啟語音面試」，面試官會用中文唸出本題；也可以直接切換文字輸入整理思路，對話紀錄會即時留在這裡。'
+        : `請先說說你會怎麼思考這個問題，再補充你的理由與驗證方式。${q.code ? '你可以展開上方程式片段並直接修改，或' : ''}直接在下方輸入回答重點後請 ${label} 追問。`;
+      parts.push(`<article class="stream-turn is-interviewer"><div class="stream-turn-head"><span class="stream-turn-author">面試官</span><span id="voice-status" class="${statusPillClass}" role="status"><i></i>${E(openingStatus)}</span>${disconnectBtn}</div><div class="stream-bubble"><p class="stream-bubble-text">${E(openingText)}</p></div></article>`);
+    }
     const roleLabel = entry => {
-      if (entry.role === 'user') return entry.purpose === 'followup' ? '你的追問回答' : '你的主回答';
+      if (entry.role === 'user') return entry.purpose === 'followup' ? '你的追問回答' : '你的回答';
       return ({ question: '面試官 · 唸題', followup: '面試官 · 追問', acknowledge: '面試官 · 本題結尾' })[entry.purpose] || '面試官';
     };
-    const logHTML = entries.length ? entries.map(entry => {
-      const aiKey = `${s.id}:${q.id}:${entry.id}`;
-      const userKey = `${s.id}:${q.id}:${entry.purpose === 'followup' ? 'followup' : 'main'}`;
-      const audioBtn = entry.role === 'ai'
-        ? (aiAudioURLs.has(aiKey) ? `<button type="button" class="voice-replay-btn${playingAudioKey === `ai:${aiKey}` ? ' is-playing' : ''}" data-action="voice-replay" data-audio-key="ai:${E(aiKey)}">${playingAudioKey === `ai:${aiKey}` ? '⏸ 暫停重播' : '▶ 重播這句'}</button>` : '')
-        : (h.audioURLs.has(userKey) ? `<button type="button" class="voice-replay-btn${playingAudioKey === `user:${userKey}` ? ' is-playing' : ''}" data-action="voice-replay" data-audio-key="user:${E(userKey)}">${playingAudioKey === `user:${userKey}` ? '⏸ 暫停播放' : '▶ 回聽我的錄音'}</button>` : '');
-      return `<article class="voice-bubble ${entry.role === 'ai' ? 'is-ai' : 'is-user'}" ${entry.streaming ? 'id="voice-live-bubble"' : `data-entry-id="${E(entry.id)}"`}><div class="voice-bubble-head"><span>${E(roleLabel(entry))}</span>${audioBtn}</div><p class="voice-bubble-text">${E(entry.text)}</p></article>`;
-    }).join('') : '<div class="voice-empty">點擊下方「開啟語音面試」後，面試官會先用中文唸出本題；每一輪對話逐字稿與單句重播按鈕都會即時留在這裡。</div>';
-    const autoplayHTML = autoplayBlocked
-      ? `<div class="voice-autoplay-banner"><span>瀏覽器暫停了語音自動播放，點擊即可聽見面試官聲音。</span><button type="button" class="btn small primary" data-action="voice-play">點此開啟面試官聲音</button></div>`
-      : '';
-    const actionAttr = stage.primaryAction ? `data-action="${stage.primaryAction}"` : '';
-    const btnClass = stage.isRecording ? 'btn full voice-rec-btn recording' : 'btn full primary';
-    const btnText = stage.isRecording ? `${stage.primaryLabel} · ${formatClock(voice?.startedAt)}` : stage.primaryLabel;
-    const summaryCounts = `主回答 ${d.text.trim().length} 字${d.followupText.trim() ? ` · 追問 ${d.followupText.trim().length} 字` : ''}`;
-    const secondaryNext = stage.phase !== 'completed' && d.text.trim()
-      ? `<div class="voice-secondary-row"><button type="button" class="text-button" data-action="next" ${s.paused ? 'disabled' : ''}>先以目前文字保存並下一題 →</button></div>`
-      : '';
-    ws.innerHTML = `<div class="voice-head"><div class="voice-title-group"><h3>AI 即時語音面試</h3><span id="voice-status" class="voice-status-pill" role="status">${E(stage.statusText)}</span></div>${stage.showDisconnect ? '<button type="button" class="text-button voice-disconnect-btn" data-action="voice-close">結束語音</button>' : ''}</div>${stepperHTML}${autoplayHTML}<div class="voice-log">${logHTML}</div><div class="voice-stage-cta"><p class="voice-stage-hint">${E(stage.hint)}</p><button type="button" class="${btnClass}" ${actionAttr} data-base-label="${E(stage.primaryLabel)}" ${stage.primaryDisabled ? 'disabled' : ''}>${E(btnText)}</button>${secondaryNext}</div><details class="voice-transcript-edit"${wasOpen || stage.phase === 'completed' ? ' open' : ''}><summary>核對與微調文字稿（${summaryCounts}）</summary><div class="voice-edit-fields"><label class="field"><span>主回答文字稿</span><textarea id="voice-answer-edit" data-voice-field="text" rows="4" maxlength="20000" placeholder="語音轉寫的文字會出現在這裡，可直接微調誤字……" ${s.paused ? 'disabled' : ''}>${E(d.text)}</textarea></label>${d.followupShown || d.followupText ? `<label class="field"><span>追問回答文字稿</span><textarea id="voice-followup-edit" data-voice-field="followupText" rows="3" maxlength="10000" placeholder="追問語音轉寫文字，可直接微調……" ${s.paused ? 'disabled' : ''}>${E(d.followupText)}</textarea></label>` : ''}</div></details>`;
+    entries.forEach((entry, idx) => {
+      if (entry.role === 'ai') {
+        const aiKey = `${s.id}:${q.id}:${entry.id}`;
+        const hasAiAudio = aiAudioURLs.has(aiKey);
+        const showHeadStatus = entry.purpose === 'question' || (idx === entries.length - 1 && entry.purpose === 'followup');
+        const headStatus = showHeadStatus
+          ? `<span ${entry.purpose === 'question' || !hasAiQuestion ? 'id="voice-status"' : ''} class="${statusPillClass}" role="status"><i></i>${E(entry.purpose === 'followup' && !isConnected ? `${label} 追問` : openingStatus)}</span>${entry.purpose === 'question' ? disconnectBtn : ''}`
+          : '';
+        const showCue = entry.purpose === 'followup' && !d.followupText?.trim() && !voice?.recording && stage.phase !== 'completed';
+        const replayBtn = hasAiAudio
+          ? `<button type="button" class="stream-replay-btn${playingAudioKey === `ai:${aiKey}` ? ' is-playing' : ''}" data-action="voice-replay" data-audio-key="ai:${E(aiKey)}">${playingAudioKey === `ai:${aiKey}` ? '⏸ 暫停重播' : '▶ 重播這句'}</button>`
+          : '';
+        const footHTML = (replayBtn || showCue)
+          ? `<div class="stream-bubble-foot">${replayBtn || '<span class="stream-bubble-meta"></span>'}${showCue ? '<span class="stream-turn-cue">輪到你回答</span>' : ''}</div>`
+          : '';
+        parts.push(`<article class="stream-turn is-interviewer" ${entry.streaming ? 'id="voice-live-bubble"' : `data-entry-id="${E(entry.id)}"`}><div class="stream-turn-head"><span class="stream-turn-author">${E(roleLabel(entry))}</span>${headStatus}</div><div class="stream-bubble"><p class="stream-bubble-text${entry.purpose === 'followup' ? ' is-emphasis' : ''}">${E(entry.text)}</p>${footHTML}</div></article>`);
+      } else {
+        const field = entry.purpose === 'followup' ? 'followupText' : 'text';
+        const userKey = `${s.id}:${q.id}:${entry.purpose === 'followup' ? 'followup' : 'main'}`;
+        const hasAudio = h.audioURLs.has(userKey);
+        const modeText = hasAudio ? (isConnected || entry.id === 'user-main' && d.voiceLog?.some(x => x.role === 'ai') ? '語音轉錄' : '口頭錄音') : '文字作答';
+        const bodyText = entry.text?.trim() ? E(entry.text) : '（已錄下口頭回答，僅供回聽）';
+        const replayBtn = hasAudio
+          ? `<button type="button" class="stream-replay-btn${playingAudioKey === `user:${userKey}` ? ' is-playing' : ''}" data-action="voice-replay" data-audio-key="user:${E(userKey)}">${playingAudioKey === `user:${userKey}` ? '⏸ 暫停播放' : '▶ 重播回答'}</button>`
+          : '';
+        const footHTML = replayBtn
+          ? `<div class="stream-bubble-foot"><span class="stream-bubble-meta">${h.icon('wave')} <span>已保存語音紀錄</span></span>${replayBtn}</div>`
+          : '';
+        parts.push(`<article class="stream-turn is-candidate" data-turn-field="${field}" data-entry-id="${E(entry.id)}"><div class="stream-turn-head"><span>${E(roleLabel(entry))} · ${modeText}</span><button type="button" class="stream-chip stream-chip-subtle" data-action="edit-turn" data-field="${field}" ${s.paused ? 'disabled' : ''}>${h.icon('edit')} 微調文字稿</button></div><div class="stream-bubble"><p class="stream-bubble-text">${bodyText}</p>${footHTML}</div></article>`);
+      }
+    });
+    feed.innerHTML = parts.join('');
   }
-  function paintVoice() { paintVoiceWorkspace(); }
+  function paintStreamDock(opts = {}) {
+    const dock = $('#room-dock');
+    const s = h.current(), q = h.question(), d = h.draft();
+    if (!dock || !s || !q || !d || s.mode !== 'ai' || q.kind === 'coding') return;
+    const activeEl = document.activeElement;
+    if (!opts.forceDock && activeEl && dock.contains(activeEl) && activeEl.tagName === 'TEXTAREA') return;
+    const roomProvider = s.planMeta?.provider || resolveClientProvider(s.profile?.aiProvider);
+    const label = providerLabel(roomProvider);
+    const rtReady = !health || Boolean(health.realtimeConfigured);
+    const stage = opts.stage || buildAiStage(s, q, d);
+    const isConnected = Boolean(voice && !voice.closed);
+    const { composerOpen, editingField } = h.getComposerState?.() || { composerOpen: null, editingField: null };
+    const targetField = editingField === 'text' || (editingField === 'followupText' && d.followupShown)
+      ? editingField
+      : (d.followupShown ? 'followupText' : 'text');
+    const isComposerShown = composerOpen !== null ? composerOpen : !rtReady;
+    const fieldValue = d[targetField] || '';
+    const fieldId = targetField === 'followupText' ? 'followup-answer' : 'answer';
+    const fieldLabel = targetField === 'followupText' ? '追問回答文字稿' : '主回答文字稿';
+    const fieldPlaceholder = targetField === 'followupText' ? '輸入追問補充，或微調語音轉寫的誤字……' : '輸入你的思考與作法，或微調語音轉寫的誤字……';
+    const charCount = fieldValue.replace(/\s+/g, '').length;
+    const isLast = s.index === s.questions.length - 1;
+    const nextLabel = isLast ? '完成並查看回顧' : '保存並下一題';
+    let leftPrimaryHTML = '';
+    if (rtReady) {
+      if (stage.phase === 'completed') {
+        leftPrimaryHTML = `<span class="stream-completed-pill">✓ 本題兩輪語音已完成</span>`;
+      } else {
+        const actionAttr = stage.primaryAction ? `data-action="${stage.primaryAction}"` : '';
+        const btnClass = stage.isRecording ? 'stream-btn-voice voice-rec-btn recording' : 'stream-btn-voice';
+        const btnText = stage.isRecording ? `${stage.primaryLabel} · ${formatClock(voice?.startedAt)}` : stage.primaryLabel;
+        leftPrimaryHTML = `<button type="button" class="${btnClass}" ${actionAttr} data-base-label="${E(stage.primaryLabel)}" ${stage.primaryDisabled ? 'disabled' : ''}>${h.icon('mic')} <span>${E(btnText)}</span></button>`;
+      }
+    } else {
+      leftPrimaryHTML = `<button type="button" class="stream-btn-voice" data-action="mic" ${s.paused ? 'disabled' : ''}>${h.icon('mic')} <span id="mic-label">錄下口頭回答</span></button>`;
+    }
+    const manualFollowupHTML = (!d.followupShown && !isConnected)
+      ? `<button type="button" class="stream-btn-secondary" data-action="followup" ${s.paused ? 'disabled' : ''}>請 ${E(label)} 追問</button>`
+      : '';
+    const composerHTML = isComposerShown
+      ? `<div class="stream-composer"><div class="stream-composer-head"><label for="${fieldId}">${fieldLabel}</label><span id="char-count">${charCount} 字元</span></div><textarea id="${fieldId}" maxlength="${targetField === 'followupText' ? 10000 : 20000}" placeholder="${fieldPlaceholder}" ${s.paused ? 'disabled' : ''}>${E(fieldValue)}</textarea></div>`
+      : '';
+    const voiceHintHTML = (rtReady && stage.hint && stage.phase !== 'completed')
+      ? `<p class="stream-voice-hint">${E(stage.hint)}</p>`
+      : '';
+    dock.innerHTML = `<div class="stream-dock-card">${composerHTML}${voiceHintHTML}<div class="stream-dock-bar"><div class="stream-dock-left">${leftPrimaryHTML}${manualFollowupHTML}<button type="button" class="stream-chip" data-action="toggle-composer">${h.icon('keyboard')} ${isComposerShown ? '收合文字輸入' : '改用文字輸入'}</button></div><button type="button" class="stream-btn-next${stage.phase === 'completed' ? ' is-primary' : ''}" data-action="next" ${s.paused ? 'disabled' : ''}>${nextLabel} ${h.icon('arrow')}</button></div></div>`;
+  }
+  function paintStream(opts = {}) {
+    const s = h.current(), q = h.question(), d = h.draft();
+    if (!s || !q || !d || s.mode !== 'ai' || q.kind === 'coding') return;
+    const stage = buildAiStage(s, q, d);
+    paintStreamFeed({ stage });
+    paintStreamDock({ stage, ...opts });
+  }
+  function paintVoiceWorkspace() { paintStream(); }
+  function paintVoice() { paintStream(); }
   async function saveAudio(blob, {sessionId,questionId,slot='main'}) {
     const id=`${sessionId}:${questionId}:${slot}`;
     const record={id,sessionId,questionId,slot,blob,createdAt:new Date().toISOString()};
@@ -304,23 +398,12 @@ export function createFeatures(h) {
     if(location.hash==='#room'&&s?.mode==='ai') {
       const q=h.question(),roomProvider=s.planMeta?.provider||resolveClientProvider(s.profile?.aiProvider);
       const label=providerLabel(roomProvider);
-      const f=$('[data-action="followup"]');if(f)f.textContent=`請 ${label} 追問`;
-      const ftag=$('.followup .answer-label span');if(ftag)ftag.textContent=`${label} 追問`;
       if(q?.kind==='coding') {
+        const f=$('[data-action="followup"]');if(f)f.textContent=`請 ${label} 追問`;
+        const ftag=$('.followup .answer-label span');if(ftag)ftag.textContent=`${label} 追問`;
         const disc=$('.session-disclaimer');if(disc)disc.textContent=`程式會在瀏覽器中執行；${label} 追問與回饋可能有誤，請核對依據與實際測資結果。`;
       } else {
-        $('.interviewer small').textContent=`${label} 面試 · 先思考，再說明`;
-        $('.session-disclaimer').textContent=`${label} 回饋可能有誤，請核對依據。程式只做分析，不會編譯或執行。`;
-        const target=$('.interviewer'),textPane=$('.text-interview-pane');
-        if(health&&!health.realtimeConfigured) {
-          if(textPane)textPane.hidden=false;
-          target.insertAdjacentHTML('afterend',`<p class="voice-unavailable-note">即時語音面試目前僅支援 OpenAI Realtime（需設定 <code>OPENAI_API_KEY</code>）；目前可使用下方文字與本機錄音完成練習。</p>`);
-        } else {
-          target.insertAdjacentHTML('afterend',`<div class="room-mode-tabs" role="tablist" aria-label="作答方式"><button type="button" role="tab" class="room-tab${roomInputMode==='voice'?' is-active':''}" data-action="room-tab" data-tab="voice" aria-selected="${roomInputMode==='voice'}">AI 即時語音面試</button><button type="button" role="tab" class="room-tab${roomInputMode==='text'?' is-active':''}" data-action="room-tab" data-tab="text" aria-selected="${roomInputMode==='text'}">純文字＋本機錄音</button></div><section id="voice-workspace" class="voice-workspace" aria-label="AI 即時語音面試區"></section>`);
-          if(textPane)textPane.hidden=roomInputMode==='voice';
-          const ws=$('#voice-workspace');if(ws)ws.hidden=roomInputMode!=='voice';
-          paintVoiceWorkspace();
-        }
+        paintStream({ forceDock: true });
       }
     }
     if(location.hash==='#report') {
@@ -385,18 +468,12 @@ export function createFeatures(h) {
   document.addEventListener('click',e=>{
     const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action,id=b.dataset.id;
     if(busy&&!['close-dialog','dismiss-toast','voice-replay','voice-close'].includes(action)){e.preventDefault();e.stopImmediatePropagation();h.toast('正在處理，請稍候。');return;}
-    if(voice?.busy&&['next','followup','finish-early','confirm-finish','mic','room-tab'].includes(action)){e.preventDefault();e.stopImmediatePropagation();h.toast('請先結束語音回答並等待文字紀錄完成，或點右上角「結束語音」。');return;}
-    const custom=['settings','save-access','backup-export','backup-import','ai-feedback','ai-feedback-all','ai-compare','practice-weaknesses','room-tab','voice-replay','voice-connect','voice-record','voice-play','voice-close'];
+    if(voice?.busy&&['next','followup','finish-early','confirm-finish','mic'].includes(action)){e.preventDefault();e.stopImmediatePropagation();h.toast('請先結束語音回答並等待文字紀錄完成，或點「結束語音」。');return;}
+    const custom=['settings','save-access','backup-export','backup-import','ai-feedback','ai-feedback-all','ai-compare','practice-weaknesses','voice-replay','voice-connect','voice-record','voice-play','voice-close'];
     if(action==='followup'&&h.current()?.mode==='ai')custom.push('followup');
     if(!custom.includes(action)) {if(['next','pause','confirm-finish','confirm-clear','tour-start'].includes(action)){disconnect();if(action==='confirm-clear')clearAiAudio();}return;}
     e.preventDefault();e.stopImmediatePropagation();
     if(action==='practice-weaknesses'){const s=h.selectedReport();if(!s)return;const focusText=buildFocusPrompt(s);if(!focusText){h.toast('目前尚無待加強重點可帶入。');return;}h.getState().profile.focus=focusText;h.save();h.go('setup');h.toast('已將本場待加強重點帶入「本次想加強的方向」，可調整後開始新練習。');return;}
-    if(action==='room-tab'){
-      const nextTab=b.dataset.tab;if(!['voice','text'].includes(nextTab)||nextTab===roomInputMode)return;
-      stopReplay();
-      if(nextTab==='text')disconnect();else h.stopMic();
-      roomInputMode=nextTab;h.render();return;
-    }
     if(action==='voice-replay'){
       const audioKey=b.dataset.audioKey||'';
       if(playingAudioKey===audioKey){stopReplay();return;}
@@ -474,9 +551,9 @@ export function createFeatures(h) {
             if(!valid())return;
             const entryId=`c${cid}-${tid}`;
             liveAiDelta={id:entryId,purpose,text};
-            const liveText=$('#voice-live-bubble .voice-bubble-text');
+            const liveText=$('#voice-live-bubble .stream-bubble-text');
             if(liveText)liveText.textContent=text;
-            else paintVoiceWorkspace();
+            else paintStreamFeed();
           },
           onAiMessage:({id:tid,purpose,text})=>{
             if(!valid()||!text.trim())return;
@@ -511,5 +588,5 @@ export function createFeatures(h) {
   window.addEventListener('hashchange',()=>{if(location.hash!=='#room')disconnect();});
   window.addEventListener('beforeunload',()=>disconnect());
   async function ready(){await refresh();try{await loadAudio();}catch(e){h.toast(e.message);}h.render();}
-  return {afterRender,start,task,ready,disconnect,paintVoiceTimer,saveAudio,loadAudio,deleteSessionRecordings,clearRecordings,waitAudio:()=>audioWrites,isBusy:()=>busy||!!voice?.busy};
+  return {afterRender,start,task,ready,disconnect,paintVoiceTimer,paintStream,paintStreamFeed,saveAudio,loadAudio,deleteSessionRecordings,clearRecordings,waitAudio:()=>audioWrites,isBusy:()=>busy||!!voice?.busy};
 }
