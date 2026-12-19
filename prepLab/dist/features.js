@@ -631,7 +631,7 @@ export function createFeatures(h) {
   },true);
   window.addEventListener('hashchange',()=>{if(location.hash!=='#room')disconnect();});
   window.addEventListener('beforeunload',()=>disconnect());
-  async function runGuideResearch({ company, query, button }) {
+  async function runGuideResearch({ company, query, button, cacheKey = 'guideResearch', viewHash = '#guide' }) {
     await task(async () => {
       const s = h.getState();
       const chosenProvider = reportProvider({ profile: s.profile });
@@ -642,14 +642,14 @@ export function createFeatures(h) {
         company: company.name,
         role: s.profile?.role || company.defaultRole,
         query,
-      }, `${company.id}:${Date.now()}`);
-      s.guideResearch ??= {};
-      s.guideResearch[company.id] = r;
+      }, `${cacheKey}:${company.id}:${Date.now()}`);
+      s[cacheKey] ??= {};
+      s[cacheKey][company.id] = r;
       h.save();
       notifyFallback(r.meta);
-      if (location.hash === '#guide') h.render();
+      if (location.hash === viewHash) h.render();
       const count = Array.isArray(r.data?.sources) ? r.data.sources.length : 0;
-      h.toast(count ? `已完成整理，附上 ${count} 個可點擊的真實搜尋來源。` : '已完成整理，但未取得搜尋引註網址，請配合下方已查證連結閱讀。');
+      h.toast(count ? `已完成整理，附上 ${count} 個可點擊的真實搜尋來源。` : '已完成整理，但未取得搜尋引註網址，請配合已查證連結閱讀。');
     }, { button, busyText: 'AI 正在連網搜尋與整理' });
   }
   async function ready(){await refresh();try{await loadAudio();}catch(e){h.toast(e.message);}h.render();}

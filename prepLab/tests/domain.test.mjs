@@ -12,7 +12,7 @@ import {
   computeChecklistProgress, buildSafeResearchHref, extractResearchHost, formatCleanDisplayUrl,
 } from '../dist/company-guide.js';
 import {
-  TECH_GLOSSARY, analyzeSpeechMetrics, highlightFillersHtml,
+  TECH_GLOSSARY, SHADOWING_SENTENCES, analyzeSpeechMetrics, highlightFillersHtml,
 } from '../dist/speech-coach.js';
 import { computeLineDiff, ADVANCED_CODING_CHALLENGES } from '../dist/coding.js';
 
@@ -397,6 +397,7 @@ test('company guide data, checklist progress, and URL sanitizer stay safe and ac
   assert.equal(mtk.id, 'mediatek');
   assert.equal(mtk.stages.length, 4);
   assert.ok(mtk.checklist.length >= 5);
+  assert.ok(mtk.englishExpectation?.searchQuery && mtk.englishExpectation?.summary);
   assert.ok(mtk.sources.length >= 3);
   assert.equal(getCompanyById('nonexistent').id, 'mediatek');
   assert.equal(getCompanyById('tsmc').id, 'mediatek');
@@ -432,6 +433,7 @@ test('speech metrics compute honest WPM/fillers and highlight safely without XSS
   assert.equal(noDur.rate, null);
   assert.equal(noDur.totalFillers, 2);
   assert.ok(TECH_GLOSSARY.some((x) => x.term === 'volatile' && x.ipa.includes('/')));
+  assert.ok(SHADOWING_SENTENCES.length >= 4 && SHADOWING_SENTENCES.every((s) => s.category && s.en && s.zh));
 });
 
 test('firmware coding challenges and line diff helper work cleanly', () => {

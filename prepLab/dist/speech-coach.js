@@ -52,6 +52,39 @@ export const TECH_GLOSSARY = [
   { term: 'malloc', ipa: '/ˈmæl.ɒk/', stress: 'MAL-ok', zh: '動態配置記憶體', note: '兩個音節 MAL-ok，對應 memory alloc。' },
 ];
 
+export const SHADOWING_SENTENCES = [
+  {
+    category: '澄清需求',
+    zh: '確認輸入範圍與邊界條件',
+    en: 'Before jumping into the implementation, could I clarify the input constraints and edge cases?',
+  },
+  {
+    category: '專案分工',
+    zh: '清楚區分自己負責的部分與驗證方式',
+    en: 'In that project, I owned the ring buffer module and verified it under concurrent stress tests.',
+  },
+  {
+    category: '複雜度分析',
+    zh: '解釋時間與空間複雜度的取捨',
+    en: 'This runs in O(n) time and O(n) space; with tight memory, we can sort in place.',
+  },
+  {
+    category: '記憶體與指標',
+    zh: '說明回傳區域變數指標的風險',
+    en: 'Returning the address of a local variable leaves a dangling pointer once the stack frame exits.',
+  },
+  {
+    category: '除錯流程',
+    zh: '描述如何縮小問題範圍',
+    en: 'I would reproduce the issue consistently, check the logs, and narrow down the root cause step by step.',
+  },
+  {
+    category: '誠實應對',
+    zh: '遇到不確定細節時先坦白再說明推理方式',
+    en: 'I am not completely sure about the exact API flag, so I would verify it in the documentation and test it.',
+  },
+];
+
 export function countEnglishWords(text) {
   const matches = String(text || '').match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g);
   return matches ? matches.length : 0;
