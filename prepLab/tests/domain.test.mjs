@@ -5,7 +5,16 @@ import {
   analyzeAnswer, compareAnswers, summarizeSession, ensureDraft, collectImprovementDigest, buildFocusPrompt,
   latestExecutionForLanguage, feedbackExecutionNote, formatAiErrorMessage, deriveVoiceStage,
   LIVE_EXPORT_TRIGGER_TEXT, buildLiveInterviewPrompt, parseLiveTranscriptPack,
+  computeCrossSessionStats, buildCrossSessionFocusPrompt,
 } from '../dist/domain.js';
+import {
+  COMPANIES, getCompanyById, getAvailableCompanies,
+  computeChecklistProgress, buildSafeResearchHref, extractResearchHost, formatCleanDisplayUrl,
+} from '../dist/company-guide.js';
+import {
+  TECH_GLOSSARY, analyzeSpeechMetrics, highlightFillersHtml,
+} from '../dist/speech-coach.js';
+import { computeLineDiff, ADVANCED_CODING_CHALLENGES } from '../dist/coding.js';
 
 test('question seed has seven unique editable scenarios, including three-language coding challenges', () => {
   assert.equal(DEFAULT_QUESTIONS.length, 7);
@@ -381,4 +390,91 @@ test('parseLiveTranscriptPack parses fenced/unfenced packs, cleans placeholders,
   const unformatted = parseLiveTranscriptPack('只有一般聊天內容，沒有分段標記', qs);
   assert.equal(unformatted.matchedSections, 0);
   assert.equal(unformatted.parsedCount, 0);
+});
+
+test('company guide data, checklist progress, and URL sanitizer stay safe and accurate', () => {
+  const mtk = getCompanyById('mediatek');
+  assert.equal(mtk.id, 'mediatek');
+  assert.equal(mtk.stages.length, 4);
+  assert.ok(mtk.checklist.length >= 5);
+  assert.ok(mtk.sources.length >= 3);
+  assert.equal(getCompanyById('nonexistent').id, 'mediatek');
+  assert.equal(getCompanyById('tsmc').id, 'mediatek');
+  assert.ok(getAvailableCompanies().every((c) => c.available));
+  assert.ok(COMPANIES.some((c) => !c.available));
+
+  assert.deepEqual(computeChecklistProgress(mtk, {}), { done: 0, total: mtk.checklist.length, percent: 0 });
+  const twoDone = { [mtk.checklist[0].id]: true, [mtk.checklist[1].id]: true };
+  const p = computeChecklistProgress(mtk, twoDone);
+  assert.equal(p.done, 2);
+  assert.equal(p.percent, Math.round((2 / mtk.checklist.length) * 100));
+
+  assert.equal(buildSafeResearchHref('https://careers.mediatek.com/en/jobs'), 'https://careers.mediatek.com/en/jobs');
+  assert.equal(buildSafeResearchHref('javascript:alert(1)'), '');
+  assert.equal(buildSafeResearchHref('data:text/html,<script>'), '');
+  assert.equal(extractResearchHost('https://www.dcard.tw/f/tech_job'), 'dcard.tw');
+  assert.equal(formatCleanDisplayUrl('https://careers.mediatek.com/zh-tw/how-we-hire?utm_source=openai&lang=zh'), 'careers.mediatek.com/zh-tw/how-we-hire?lang=zh');
+  assert.equal(formatCleanDisplayUrl('javascript:alert(1)'), '');
+});
+
+test('speech metrics compute honest WPM/fillers and highlight safely without XSS', () => {
+  const sample = 'Um, I basically check if <script> is null, like before we push the item, you know.';
+  const m = analyzeSpeechMetrics(sample, 10);
+  assert.equal(m.rateUnit, 'WPM');
+  assert.ok(m.rate > 50);
+  assert.ok(m.totalFillers >= 4);
+  const html = highlightFillersHtml(sample);
+  assert.ok(html.includes('<mark class="filler-mark">Um</mark>'));
+  assert.ok(html.includes('&lt;script&gt;'));
+  assert.ok(!html.includes('<script>'));
+
+  const noDur = analyzeSpeechMetrics('然後我就是用指標', null);
+  assert.equal(noDur.rate, null);
+  assert.equal(noDur.totalFillers, 2);
+  assert.ok(TECH_GLOSSARY.some((x) => x.term === 'volatile' && x.ipa.includes('/')));
+});
+
+test('firmware coding challenges and line diff helper work cleanly', () => {
+  const ring = ADVANCED_CODING_CHALLENGES.find((q) => q.id === 'coding-ring-buffer');
+  const ones = ADVANCED_CODING_CHALLENGES.find((q) => q.id === 'coding-max-consecutive-ones');
+  assert.ok(ring && ones);
+  for (const q of [ring, ones]) {
+    assert.ok(q.starterCode.python && q.starterCode.c && q.starterCode.cpp);
+    assert.ok(q.testCases.length >= 3);
+  }
+  const diff = computeLineDiff('int a = 1;\nreturn a;', 'int a = 2;\nreturn a;\n// done');
+  assert.ok(diff.some((d) => d.type === 'remove' && d.text.includes('= 1')));
+  assert.ok(diff.some((d) => d.type === 'add' && d.text.includes('= 2')));
+  assert.ok(diff.some((d) => d.type === 'add' && d.text.includes('// done')));
+});
+
+test('cross-session stats aggregate coding pass rate and recurring weaknesses', () => {
+  const history = [
+    {
+      questions: [{ id: 'q1' }, { id: 'q2' }],
+      answers: [
+        {
+          questionId: 'q1',
+          text: 'ans1',
+          executionHistory: [{ results: [{ passed: true }, { passed: false }] }],
+          aiFeedback: { data: { improvements: [{ point: '邊界條件', suggestion: '補空輸入' }] } },
+        },
+        {
+          questionId: 'q2',
+          text: 'ans2',
+          retakeText: 'better',
+          aiFeedback: { data: { improvements: [{ point: '邊界條件', suggestion: '補溢位檢查' }] } },
+        },
+      ],
+    },
+  ];
+  const stats = computeCrossSessionStats(history);
+  assert.equal(stats.sessions, 1);
+  assert.equal(stats.totalAnswered, 2);
+  assert.equal(stats.totalRetakes, 1);
+  assert.equal(stats.codingPassRate, 50);
+  assert.equal(stats.topWeaknesses[0].point, '邊界條件');
+  assert.equal(stats.topWeaknesses[0].count, 2);
+  assert.ok(buildCrossSessionFocusPrompt(stats).includes('邊界條件'));
+  assert.ok(buildLiveInterviewPrompt({ profile: { interviewLanguage: 'en' }, questions: [] }).includes('engineering English'));
 });

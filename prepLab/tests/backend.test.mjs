@@ -37,10 +37,10 @@ test('invalid or unfinished model output never reaches the report as feedback',a
   for(const value of [new Response(JSON.stringify({status:'incomplete',output:[]})),responseData({unexpected:'yes'}),new Response(JSON.stringify({status:'completed',output:[{content:[{type:'refusal',refusal:'No'}]}]}))]){const r=await handler({},async()=>value)(request());assert.ok([422,502].includes(r.status));}
 });
 test('feedback rejects fabricated quoted evidence',async()=>{
-  const data={summary:'摘要',strengths:[{point:'測試',evidence:'未曾說過的話'}],improvements:[],unassessed:[]};const api=handler({},async()=>responseData(data));const r=await api(request({...body,action:'feedback'}));assert.equal(r.status,502);assert.equal((await r.json()).error.code,'INVALID_MODEL_OUTPUT');
+  const data={summary:'摘要',strengths:[{point:'測試',evidence:'未曾說過的話'}],improvements:[],languagePolish:[],unassessed:[]};const api=handler({},async()=>responseData(data));const r=await api(request({...body,action:'feedback'}));assert.equal(r.status,502);assert.equal((await r.json()).error.code,'INVALID_MODEL_OUTPUT');
 });
 test('feedback accepts exact answer evidence and missing-detail suggestions',async()=>{
-  const data={summary:'摘要',strengths:[{point:'測試',evidence:'空陣列'}],improvements:[{point:'尚未提及預期結果',evidence:'',suggestion:'補充回傳值'}],unassessed:['效能']};assert.equal((await handler({},async()=>responseData(data))(request({...body,action:'feedback'}))).status,200);
+  const data={summary:'摘要',strengths:[{point:'測試',evidence:'空陣列'}],improvements:[{point:'尚未提及預期結果',evidence:'',suggestion:'補充回傳值'}],languagePolish:[],unassessed:['效能']};assert.equal((await handler({},async()=>responseData(data))(request({...body,action:'feedback'}))).status,200);
 });
 test('plan enforces question count and unique identifiers',async()=>{
   const api=handler({},async()=>responseData({questions:[question,question]}));assert.equal((await api(request({...body,action:'plan',profile:{...profile,count:2},questions:[]}))).status,502);
@@ -367,12 +367,12 @@ test('coding followup accepts code, codes, language, and executionHistory even w
 
 test('evidence validation normalizes outer quotes/trailing punctuation while rejecting punctuation-only or paraphrased evidence',async()=>{
   const reqPayload={...body,action:'feedback',answer:{text:'我負責設計雜湊索引與檔案讀寫模組，並撰寫單元測試。',code:'',followupText:''}};
-  const okData={summary:'摘要',strengths:[{point:'模組',evidence:'「我負責設計雜湊索引與檔案讀寫模組。」'}],improvements:[{point:'缺少細節',evidence:'',suggestion:'補充說明'}],unassessed:[]};
+  const okData={summary:'摘要',strengths:[{point:'模組',evidence:'「我負責設計雜湊索引與檔案讀寫模組。」'}],improvements:[{point:'缺少細節',evidence:'',suggestion:'補充說明'}],languagePolish:[],unassessed:[]};
   const okRes=await handler({},async()=>responseData(okData))(request({...reqPayload,requestId:'ev-ok-punct'}));
   assert.equal(okRes.status,200);
 
   for(const badEvidence of ['。','「」','解答中沒有描述空陣列處理','未曾說過的話']){
-    const badData={summary:'摘要',strengths:[{point:'模組',evidence:badEvidence}],improvements:[],unassessed:[]};
+    const badData={summary:'摘要',strengths:[{point:'模組',evidence:badEvidence}],improvements:[],languagePolish:[],unassessed:[]};
     const badRes=await handler({},async()=>responseData(badData))(request({...reqPayload,requestId:`ev-bad-${badEvidence.length}`}));
     assert.equal(badRes.status,502);
     assert.equal((await badRes.json()).error.code,'INVALID_MODEL_OUTPUT');
@@ -408,4 +408,147 @@ test('plan forwards profile.focus to upstream instructions/input and rejects foc
   const tooLong=await api(request({...body,action:'plan',requestId:'focus-long',profile:{...profile,focus:'f'.repeat(2001)},questions:[]}));
   assert.equal(tooLong.status,400);
   assert.equal((await tooLong.json()).error.code,'INVALID_INPUT');
+});
+
+test('POST /api/research uses Gemini google_search grounding metadata and filters unsafe/duplicate URLs',async()=>{
+  let sentBody;
+  const api=geminiHandler({},async(_url,options)=>{
+    sentBody=JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      candidates:[{
+        content:{parts:[{text:'## 1. 面試流程\n- 線上測驗後一面與二面'}]},
+        finishReason:'STOP',
+        groundingMetadata:{
+          webSearchQueries:['聯發科 軟體 面試', '聯發科 軟體 面試'],
+          groundingChunks:[
+            {web:{uri:'https://careers.mediatek.com/en/jobs',title:'MediaTek Careers'}},
+            {web:{uri:'https://careers.mediatek.com/en/jobs',title:'Duplicate Link'}},
+            {web:{uri:'javascript:alert(1)',title:'Bad Link'}},
+            {web:{uri:'https://www.dcard.tw/f/tech_job',title:'Dcard Tech Job'}},
+          ],
+        },
+      }],
+      usageMetadata:{promptTokenCount:100,candidatesTokenCount:200,totalTokenCount:300},
+    }),{status:200,headers:{'content-type':'application/json'}});
+  });
+  const req=new Request('http://127.0.0.1:4173/api/research',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'research-gem-1',provider:'gemini',company:'MediaTek 聯發科技',role:'系統軟體／韌體工程師',query:'聯發科 軟體 面試'}),
+  });
+  const res=await api(req);
+  assert.equal(res.status,200);
+  assert.deepEqual(sentBody.tools,[{google_search:{}}]);
+  assert.equal(sentBody.generationConfig?.responseJsonSchema,undefined);
+  const out=await res.json();
+  assert.equal(out.meta.provider,'gemini');
+  assert.equal(out.meta.grounded,true);
+  assert.deepEqual(out.data.queries,['聯發科 軟體 面試']);
+  assert.deepEqual(out.data.sources,[
+    {title:'MediaTek Careers',url:'https://careers.mediatek.com/en/jobs'},
+    {title:'Dcard Tech Job',url:'https://www.dcard.tw/f/tech_job'},
+  ]);
+});
+
+test('POST /api/research uses OpenAI web_search annotations and flags ungrounded responses',async()=>{
+  let sentBody;
+  const api=handler({},async(_url,options)=>{
+    sentBody=JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      status:'completed',
+      output:[
+        {type:'web_search_call',status:'completed',action:{type:'search',queries:['MediaTek firmware interview']}},
+        {type:'message',role:'assistant',content:[{
+          type:'output_text',
+          text:'## 1. 面試流程\n- 包含 C 語言與 OS 問答',
+          annotations:[
+            {type:'url_citation',url:'https://careers.mediatek.com/en/jobs/MTK120211122002',title:'MediaTek 5G NR Job'},
+            {type:'url_citation',url:'ftp://invalid.example.com/file',title:'Invalid Scheme'},
+          ],
+        }]},
+      ],
+      usage:{input_tokens:80,output_tokens:120,total_tokens:200},
+    }),{status:200,headers:{'content-type':'application/json'}});
+  });
+  const req=new Request('http://127.0.0.1:4173/api/research',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'research-oai-1',provider:'openai',company:'MediaTek',query:'MediaTek firmware interview'}),
+  });
+  const res=await api(req);
+  assert.equal(res.status,200);
+  assert.deepEqual(sentBody.tools,[{type:'web_search'}]);
+  assert.equal(sentBody.text,undefined);
+  const out=await res.json();
+  assert.equal(out.meta.provider,'openai');
+  assert.equal(out.meta.grounded,true);
+  assert.deepEqual(out.data.sources,[{title:'MediaTek 5G NR Job',url:'https://careers.mediatek.com/en/jobs/MTK120211122002'}]);
+
+  const ungroundedApi=handler({},async()=>new Response(JSON.stringify({
+    status:'completed',
+    output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'公開資料有限',annotations:[]}]}],
+  }),{status:200,headers:{'content-type':'application/json'}}));
+  const res2=await ungroundedApi(new Request('http://127.0.0.1:4173/api/research',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'research-oai-2',company:'MediaTek',query:'unknown'}),
+  }));
+  assert.equal(res2.status,200);
+  assert.equal((await res2.json()).meta.grounded,false);
+});
+
+test('POST /api/research rejects missing keys and blank query',async()=>{
+  const noKeyApi=createApiHandler({env:{}});
+  const noKeyRes=await noKeyApi(new Request('http://127.0.0.1:4173/api/research',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'research-no-key',company:'MediaTek',query:'面試心得'}),
+  }));
+  assert.equal(noKeyRes.status,503);
+  assert.equal((await noKeyRes.json()).error.code,'AI_NOT_CONFIGURED');
+
+  const badQueryRes=await geminiHandler({},async()=>{throw Error('should not fetch');})(new Request('http://127.0.0.1:4173/api/research',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'research-empty-q',company:'MediaTek',query:'   '}),
+  }));
+  assert.equal(badQueryRes.status,400);
+  assert.equal((await badQueryRes.json()).error.code,'INVALID_INPUT');
+});
+
+test('feedback languagePolish validates exact original quotes and rejects fabricated sentences',async()=>{
+  const reqPayload={...body,action:'feedback',profile:{...profile,interviewLanguage:'bilingual'},answer:{text:'I make the queue full check before push item.',code:'',followupText:''}};
+  const okData={
+    summary:'ok',
+    strengths:[{point:'Queue check',evidence:'queue full check'}],
+    improvements:[],
+    languagePolish:[{original:'I make the queue full check before push item.',improved:'I check whether the queue is full before pushing a new item.',reason:'更精簡自然的動詞搭配。'}],
+    unassessed:[],
+  };
+  const okRes=await handler({},async()=>responseData(okData))(request({...reqPayload,requestId:'polish-ok'}));
+  assert.equal(okRes.status,200);
+
+  const badData={...okData,languagePolish:[{original:'I never said this sentence.',improved:'I improved it.',reason:'fake'}]};
+  const badRes=await handler({},async()=>responseData(badData))(request({...reqPayload,requestId:'polish-bad'}));
+  assert.equal(badRes.status,502);
+  assert.equal((await badRes.json()).error.code,'INVALID_MODEL_OUTPUT');
+});
+
+test('realtime token honors interviewLanguage for transcription language',async()=>{
+  const captured=[];
+  const api=handler({},async(_url,options)=>{
+    captured.push(JSON.parse(options.body));
+    return new Response(JSON.stringify({value:'ek_test',expires_at:Math.floor(Date.now()/1000)+120}));
+  });
+  for(const [id,lang] of [['rt-en','en'],['rt-zh','zh'],['rt-bi','bilingual']]){
+    const res=await api(new Request('http://127.0.0.1:4173/api/realtime-token',{
+      method:'POST',
+      headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+      body:JSON.stringify({requestId:id,profile:{...profile,interviewLanguage:lang},question}),
+    }));
+    assert.equal(res.status,200);
+  }
+  assert.equal(captured[0].session.audio.input.transcription.language,'en');
+  assert.equal(captured[1].session.audio.input.transcription.language,'zh');
+  assert.equal(captured[2].session.audio.input.transcription.language,undefined);
 });

@@ -13,6 +13,7 @@ export const DEFAULT_PROFILE = {
   resume: '',
   jd: '以聯發科公開系統軟體職缺為情境參考：C／C++ 程式設計、作業系統、多執行緒、平台驗證與問題分析。以下題目由本專案設計，並非聯發科真實題庫或內部評分標準。',
   focus: '',
+  interviewLanguage: 'bilingual',
 };
 
 import { CODING_CHALLENGES, ADVANCED_CODING_CHALLENGES } from './coding.js';
@@ -448,6 +449,76 @@ export function buildFocusPrompt(session = {}, maxLength = 2000) {
   return lines.length > 1 ? lines.join('\n') : '';
 }
 
+export function computeCrossSessionStats(history = []) {
+  const sessions = Array.isArray(history) ? history : [];
+  let totalAnswered = 0;
+  let totalQuestions = 0;
+  let totalRetakes = 0;
+  let totalCodingCases = 0;
+  let passedCodingCases = 0;
+  let feedbackCount = 0;
+  const topicCounts = new Map();
+
+  for (const session of sessions) {
+    const summary = summarizeSession(session);
+    totalAnswered += summary.answered;
+    totalQuestions += summary.total;
+    totalRetakes += summary.retakes;
+
+    const answers = Array.isArray(session?.answers) ? session.answers : [];
+    for (const a of answers) {
+      if (!a || typeof a !== 'object') continue;
+      if (Array.isArray(a.executionHistory)) {
+        for (const run of a.executionHistory) {
+          for (const item of Array.isArray(run?.results) ? run.results : []) {
+            if (item?.passed === true) { passedCodingCases++; totalCodingCases++; }
+            else if (item?.passed === false) { totalCodingCases++; }
+          }
+        }
+      }
+      const imps = a.aiFeedback?.data?.improvements;
+      if (a.aiFeedback?.data) {
+        feedbackCount++;
+        for (const imp of Array.isArray(imps) ? imps : []) {
+          const point = asText(imp?.point).trim();
+          if (!point) continue;
+          const prev = topicCounts.get(point);
+          if (prev) prev.count++;
+          else topicCounts.set(point, { point, count: 1, suggestion: asText(imp?.suggestion).trim() });
+        }
+      }
+    }
+  }
+
+  const topWeaknesses = [...topicCounts.values()]
+    .sort((a, b) => b.count - a.count || a.point.localeCompare(b.point, 'zh-Hant'))
+    .slice(0, 6);
+
+  return {
+    sessions: sessions.length,
+    totalAnswered,
+    totalQuestions,
+    totalRetakes,
+    codingCasesPassed: passedCodingCases,
+    codingCasesTotal: totalCodingCases,
+    codingPassRate: totalCodingCases > 0 ? Math.round((passedCodingCases / totalCodingCases) * 100) : null,
+    feedbackCount,
+    topWeaknesses,
+  };
+}
+
+export function buildCrossSessionFocusPrompt(stats, maxLength = 2000) {
+  const list = Array.isArray(stats?.topWeaknesses) ? stats.topWeaknesses : [];
+  if (!list.length) return '';
+  const lines = ['跨場次高頻待加強重點（請優先在出題與追問中檢驗）：'];
+  for (const item of list) {
+    const line = `- ${item.point}（出現 ${item.count} 次）${item.suggestion ? `：${item.suggestion}` : ''}`;
+    if ([...lines, line].join('\n').length > maxLength) break;
+    lines.push(line);
+  }
+  return lines.length > 1 ? lines.join('\n') : '';
+}
+
 export function latestExecutionForLanguage(executionHistory, language = 'python') {
   if (!Array.isArray(executionHistory) || !executionHistory.length) return null;
   for (let i = executionHistory.length - 1; i >= 0; i--) {
@@ -675,7 +746,13 @@ export function buildLiveInterviewPrompt({ profile = {}, questions = [] } = {}) 
   const jd = asText(profile?.jd).trim();
   const resume = asText(profile?.resume).trim();
   const focus = asText(profile?.focus).trim();
+  const lang = ['zh', 'bilingual', 'en'].includes(profile?.interviewLanguage) ? profile.interviewLanguage : 'bilingual';
   const list = Array.isArray(questions) ? questions : [];
+  const langRule = lang === 'en'
+    ? 'Please conduct the entire interview in natural, concise engineering English (questions, follow-ups, and closing).'
+    : lang === 'bilingual'
+      ? '請以繁體中文為主進行對話，專有名詞維持英文；若我以英文回答或句子卡頓，請維持角色自然追問（不打斷糾正），只在紀錄包中忠實保留我的中英文原話。'
+      : '請全程使用繁體中文口語自然與我對話，像真人通話一樣有節奏。';
 
   const profileLines = [
     name ? `- 應試者稱呼：${name}` : '',
@@ -705,7 +782,7 @@ export function buildLiveInterviewPrompt({ profile = {}, questions = [] } = {}) 
 
   return [
     '你現在是一位專業、嚴謹但友善的台灣軟體／韌體技術面試官，正在進行一場模擬技術面試（本情境僅供練習，不代表任何公司官方立場或真實題庫）。',
-    '請全程使用繁體中文口語自然與我對話，像真人通話一樣有節奏。',
+    langRule,
     '',
     '【應試者背景與本場情境】',
     profileLines,

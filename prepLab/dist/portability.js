@@ -46,6 +46,7 @@ function profile(value) {
   if (value.focus !== undefined) text(value.focus, '面試背景 focus', 2000);
   if (value.mode !== undefined && !['demo', 'ai', 'live'].includes(value.mode)) fail('練習模式格式不正確。');
   if (value.aiProvider !== undefined && !['auto', 'openai', 'gemini'].includes(value.aiProvider)) fail('AI 供應商格式不正確。');
+  if (value.interviewLanguage !== undefined && !['zh', 'bilingual', 'en'].includes(value.interviewLanguage)) fail('面試語言格式不正確。');
   if (value.aiModel !== undefined) text(value.aiModel, 'AI 模型', 100);
   if (value.count !== undefined && (!Number.isInteger(value.count) || value.count < 1 || value.count > 100)) fail('練習題數格式不正確。');
 }
@@ -126,6 +127,7 @@ function aiResult(value, comparison) {
   } else {
     aiList(value.data.strengths, `${label}優點`, ['point', 'evidence']);
     aiList(value.data.improvements, `${label}建議`, ['point', 'evidence', 'suggestion']);
+    if (value.data.languagePolish !== undefined) aiList(value.data.languagePolish, `${label}英文表達改寫`, ['original', 'improved', 'reason']);
     aiList(value.data.unassessed, `${label}未評估項目`);
   }
 }
@@ -144,6 +146,7 @@ function answer(value) {
   }
   if (value.codeChangesTruncated !== undefined && typeof value.codeChangesTruncated !== 'boolean') fail('程式版本紀錄狀態格式不正確。');
   if (value.voiceCompleted !== undefined && typeof value.voiceCompleted !== 'boolean') fail('語音完成狀態格式不正確。');
+  if (value.recordingDurationSec !== undefined && (!Number.isFinite(value.recordingDurationSec) || value.recordingDurationSec < 0 || value.recordingDurationSec > 36000)) fail('錄音時長格式不正確。');
   if (value.voiceLog !== undefined) {
     if (!Array.isArray(value.voiceLog) || value.voiceLog.length > 20) fail('語音對話紀錄數量不正確。');
     for (const entry of value.voiceLog) {

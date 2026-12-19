@@ -221,6 +221,62 @@ export const ADVANCED_CODING_CHALLENGES = [
         "expected": "0"
       }
     ]
+  },
+  {
+    "id": "coding-ring-buffer",
+    "kind": "coding",
+    "title": "固定容量環形緩衝區（Ring Buffer）",
+    "category": "韌體與資料結構",
+    "level": "進階",
+    "prompt": "請實作固定容量 cap 的先進先出環形緩衝區（Ring Buffer）。第一行輸入 cap 與操作數 q；接下來 q 行為 PUSH x 或 POP。PUSH x 時若緩衝區已滿，輸出 FULL；否則放入尾端（不輸出）。POP 時若緩衝區為空，輸出 EMPTY；否則取出最舊元素並輸出。請使用固定陣列與讀寫索引（head/tail/count）在 O(1) 時間完成每次操作。",
+    "code": "import sys\n\ndef solve(cap, ops):\n    buf = [0] * cap\n    head = tail = count = 0\n    out = []\n    for op in ops:\n        # TODO: 處理 PUSH x 與 POP\n        pass\n    return out\n\ntokens = sys.stdin.read().split()\nif tokens:\n    cap, q = int(tokens[0]), int(tokens[1])\n    i, ops = 2, []\n    for _ in range(q):\n        if tokens[i] == 'PUSH':\n            ops.append(('PUSH', int(tokens[i + 1])))\n            i += 2\n        else:\n            ops.append(('POP', None))\n            i += 1\n    ans = solve(cap, ops)\n    if ans:\n        print(\"\\n\".join(map(str, ans)))\n",
+    "starterCode": {
+      "python": "import sys\n\ndef solve(cap, ops):\n    buf = [0] * cap\n    head = tail = count = 0\n    out = []\n    for op in ops:\n        # TODO: 處理 PUSH x 與 POP\n        pass\n    return out\n\ntokens = sys.stdin.read().split()\nif tokens:\n    cap, q = int(tokens[0]), int(tokens[1])\n    i, ops = 2, []\n    for _ in range(q):\n        if tokens[i] == 'PUSH':\n            ops.append(('PUSH', int(tokens[i + 1])))\n            i += 2\n        else:\n            ops.append(('POP', None))\n            i += 1\n    ans = solve(cap, ops)\n    if ans:\n        print(\"\\n\".join(map(str, ans)))\n",
+      "c": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\ntypedef struct {\n    int* buf;\n    int cap;\n    int head;\n    int tail;\n    int count;\n} RingBuffer;\n\nint rb_push(RingBuffer* rb, int val) {\n    // TODO: 滿了回傳 0；否則寫入並回傳 1\n    (void)rb; (void)val;\n    return 0;\n}\n\nint rb_pop(RingBuffer* rb, int* out) {\n    // TODO: 空的回傳 0；否則取出寫入 *out 並回傳 1\n    (void)rb; (void)out;\n    return 0;\n}\n\nint main(void) {\n    int cap, q;\n    if (scanf(\"%d %d\", &cap, &q) != 2 || cap <= 0) return 0;\n    int* storage = (int*)calloc((size_t)cap, sizeof(int));\n    if (!storage) return 1;\n    RingBuffer rb = { storage, cap, 0, 0, 0 };\n    char cmd[16];\n    for (int i = 0; i < q; ++i) {\n        if (scanf(\"%15s\", cmd) != 1) break;\n        if (strcmp(cmd, \"PUSH\") == 0) {\n            int x;\n            if (scanf(\"%d\", &x) != 1) break;\n            if (!rb_push(&rb, x)) puts(\"FULL\");\n        } else {\n            int v = 0;\n            if (rb_pop(&rb, &v)) printf(\"%d\\n\", v);\n            else puts(\"EMPTY\");\n        }\n    }\n    free(storage);\n    return 0;\n}\n",
+      "cpp": "#include <iostream>\n#include <string>\n#include <vector>\nusing namespace std;\n\nclass RingBuffer {\n    vector<int> buf;\n    int cap, head = 0, tail = 0, count = 0;\npublic:\n    explicit RingBuffer(int c) : buf(c, 0), cap(c) {}\n    bool push(int val) {\n        // TODO: 滿了回傳 false；否則寫入並回傳 true\n        return false;\n    }\n    bool pop(int& out) {\n        // TODO: 空的回傳 false；否則取出寫入 out 並回傳 true\n        return false;\n    }\n};\n\nint main() {\n    int cap, q;\n    if (!(cin >> cap >> q) || cap <= 0) return 0;\n    RingBuffer rb(cap);\n    string cmd;\n    for (int i = 0; i < q; ++i) {\n        if (!(cin >> cmd)) break;\n        if (cmd == \"PUSH\") {\n            int x; cin >> x;\n            if (!rb.push(x)) cout << \"FULL\\n\";\n        } else {\n            int v = 0;\n            if (rb.pop(v)) cout << v << \"\\n\";\n            else cout << \"EMPTY\\n\";\n        }\n    }\n    return 0;\n}\n"
+    },
+    "followup": "若此 Ring Buffer 同時被中斷（ISR 寫入）與主執行緒（讀取）使用，需要哪些設計才能避免資料錯亂？",
+    "hint": "用 (head + 1) % cap 與 (tail + 1) % cap 處理索引環繞，並用 count 區分空與滿。",
+    "checks": [],
+    "reasoningChecks": [
+      { "label": "取模環繞索引", "keywords": ["取模", "%", "環繞", "head", "tail", "wrap"] },
+      { "label": "空滿判斷", "keywords": ["count", "空", "滿", "full", "empty"] },
+      { "label": "複雜度", "keywords": ["o(1)", "常數", "空間", "o(cap)"] },
+      { "label": "並行／中斷安全", "keywords": ["中斷", "isr", "atomic", "鎖", "spsc", "volatile"] }
+    ],
+    "testCases": [
+      { "label": "一般進出與滿載", "input": "2 5\nPUSH 10\nPUSH 20\nPUSH 30\nPOP\nPOP\n", "expected": "FULL\n10\n20" },
+      { "label": "空緩衝讀取與環繞", "input": "2 6\nPOP\nPUSH 1\nPUSH 2\nPOP\nPUSH 3\nPOP\n", "expected": "EMPTY\n1\n2" },
+      { "label": "單槽重複進出", "input": "1 4\nPUSH 7\nPOP\nPUSH 9\nPOP\n", "expected": "7\n9" }
+    ]
+  },
+  {
+    "id": "coding-max-consecutive-ones",
+    "kind": "coding",
+    "title": "二進位最長連續 1（位元運算）",
+    "category": "位元運算與韌體",
+    "level": "基礎",
+    "prompt": "給定一個非負 32 位元無號整數 n（以十進位輸入），請回傳其二進位表示中連續出現 1 的最大長度。例如 13 的二進位是 1101，答案為 2。",
+    "code": "import sys\n\ndef max_consecutive_ones(n):\n    # TODO: 回傳二進位中連續 1 的最大長度\n    return 0\n\ndata = sys.stdin.read().strip()\nif data:\n    print(max_consecutive_ones(int(data)))\n",
+    "starterCode": {
+      "python": "import sys\n\ndef max_consecutive_ones(n):\n    # TODO: 回傳二進位中連續 1 的最大長度\n    return 0\n\ndata = sys.stdin.read().strip()\nif data:\n    print(max_consecutive_ones(int(data)))\n",
+      "c": "#include <stdint.h>\n#include <stdio.h>\n\nint max_consecutive_ones(uint32_t n) {\n    // TODO: 回傳二進位中連續 1 的最大長度\n    (void)n;\n    return 0;\n}\n\nint main(void) {\n    unsigned int n = 0;\n    if (scanf(\"%u\", &n) != 1) return 0;\n    printf(\"%d\\n\", max_consecutive_ones((uint32_t)n));\n    return 0;\n}\n",
+      "cpp": "#include <cstdint>\n#include <iostream>\nusing namespace std;\n\nint maxConsecutiveOnes(uint32_t n) {\n    // TODO: 回傳二進位中連續 1 的最大長度\n    return 0;\n}\n\nint main() {\n    uint32_t n = 0;\n    if (!(cin >> n)) return 0;\n    cout << maxConsecutiveOnes(n) << \"\\n\";\n    return 0;\n}\n"
+    },
+    "followup": "除了逐位元右移，你知道用 n & (n << 1) 的做法嗎？若 n 為無號 32 位元上限 0xFFFFFFFF 會不會有問題？",
+    "hint": "可以用 n & 1 檢查最低位元並右移 n >>= 1，追蹤目前連續長度與最大值。",
+    "checks": [],
+    "reasoningChecks": [
+      { "label": "位元遮罩與位移", "keywords": ["& 1", ">>", "右移", "位元", "bit", "n << 1"] },
+      { "label": "邊界情況", "keywords": ["0", "無號", "uint32", "溢位", "0xffffffff"] },
+      { "label": "複雜度", "keywords": ["o(log", "o(1)", "o(k)", "32"] }
+    ],
+    "testCases": [
+      { "label": "13 (1101)", "input": "13\n", "expected": "2" },
+      { "label": "255 (11111111)", "input": "255\n", "expected": "8" },
+      { "label": "零", "input": "0\n", "expected": "0" },
+      { "label": "交錯位元 43690", "input": "43690\n", "expected": "1" }
+    ]
   }
 ];
 
@@ -292,3 +348,29 @@ export function analyzeCodingSolution(code, changes = [], reflection = '', quest
 
 export function codeChangeLimit() { return MAX_CODE_CHANGES; }
 export function codeChangeSizeLimit() { return MAX_CODE_CHANGE_CHARS; }
+
+/** Simple LCS-backed line diff for Edit Replay (capped to stay instant in browser). */
+export function computeLineDiff(beforeText = '', afterText = '') {
+  const a = String(beforeText ?? '').replace(/\r\n/g, '\n').split('\n');
+  const b = String(afterText ?? '').replace(/\r\n/g, '\n').split('\n');
+  if (a.length > 250 || b.length > 250) {
+    return b.map((text) => ({ type: 'same', text }));
+  }
+  const m = a.length, n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const diff = [];
+  let i = 0, j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) { diff.push({ type: 'same', text: a[i] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { diff.push({ type: 'remove', text: a[i++] }); }
+    else { diff.push({ type: 'add', text: b[j++] }); }
+  }
+  while (i < m) diff.push({ type: 'remove', text: a[i++] });
+  while (j < n) diff.push({ type: 'add', text: b[j++] });
+  return diff;
+}

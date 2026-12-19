@@ -1,8 +1,9 @@
-import { fetchHealth, interviewRequest, setAccessToken, hasAccessToken } from './ai-client.js';
+import { fetchHealth, interviewRequest, researchRequest, setAccessToken, hasAccessToken } from './ai-client.js';
 import { InterviewVoice } from './realtime.js';
 import { createBackup, parseBackup, MAX_BACKUP_BYTES } from './portability.js';
 import { putRecording, listRecordings, replaceRecordings, deleteSessionRecordings, clearRecordings } from './audio-store.js';
-import { collectImprovementDigest, buildFocusPrompt, feedbackExecutionNote, formatAiErrorMessage, deriveVoiceStage } from './domain.js';
+import { collectImprovementDigest, buildFocusPrompt, computeCrossSessionStats, buildCrossSessionFocusPrompt, feedbackExecutionNote, formatAiErrorMessage, deriveVoiceStage } from './domain.js';
+import { speakEnglish, canSpeak } from './speech-coach.js';
 
 export function createFeatures(h) {
   let health = null, busy = false, voice = null, voiceStatus = 'disconnected', audioWrites = Promise.resolve(), voiceClosing = Promise.resolve();
@@ -423,7 +424,25 @@ export function createFeatures(h) {
     }
   }
   function fallbackNoteHTML(meta) { return meta?.fallbackUsed ? `（原 ${E(meta.requestedModel)} 遇限流／異常，已自動切換備援）` : ''; }
-  function feedbackHTML(r, q, a) { const d=r.data,execNote=feedbackExecutionNote(q,a);return `<p>${E(d.summary)}</p><h4>回答中做得好的地方</h4>${d.strengths.map(x=>`<p><b>${E(x.point)}</b></p>${x.evidence?.trim()?`<blockquote>${E(x.evidence)}</blockquote>`:''}`).join('')}<h4>可以改善的地方</h4>${d.improvements.map(x=>`<p><b>${E(x.point)}</b>：${E(x.suggestion)}</p>${x.evidence?.trim()?`<blockquote>${E(x.evidence)}</blockquote>`:''}`).join('')}<p class="feedback-note">未評估：${d.unassessed.map(E).join('、')||'無額外項目'}</p><small>${r.meta?.provider?`${E(providerLabel(r.meta.provider))} · `:''}${E(r.meta?.model)}${fallbackNoteHTML(r.meta)} · ${E(r.meta?.generatedAt)}${execNote?` · ${E(execNote)}`:''}</small>`; }
+  function feedbackHTML(r, q, a) {
+    const d = r.data, execNote = feedbackExecutionNote(q, a);
+    const tokens = r.meta?.usage?.total_tokens;
+    const polish = Array.isArray(d.languagePolish) ? d.languagePolish : [];
+    const renderQuote = (quote, label) => {
+      if (!quote?.trim()) return '';
+      return `<div class="evidence-quote-row"><blockquote class="evidence-quote">${E(quote)}</blockquote><button type="button" class="evidence-jump" data-action="highlight-evidence" data-qid="${E(q.id)}" data-quote="${E(quote)}" title="在上方原文標示此引文">✓ 已核對原文 · 定位</button></div>`;
+    };
+    const polishHTML = polish.length ? `<div class="polish-block"><h4>英文表達改寫</h4>${polish.map(item => `<div class="polish-card"><div class="polish-orig"><span>原句</span><p>${E(item.original)}</p><button type="button" class="evidence-jump" data-action="highlight-evidence" data-qid="${E(q.id)}" data-quote="${E(item.original)}">定位</button></div><div class="polish-next"><span>建議說法</span><p>${E(item.improved)}</p>${canSpeak() ? `<div class="polish-tts"><button type="button" class="btn small" data-action="tts-speak" data-rate="0.75" data-text="${E(item.improved)}">0.75x 跟讀</button><button type="button" class="btn small soft" data-action="tts-speak" data-rate="1" data-text="${E(item.improved)}">1.0x 播放</button></div>` : ''}</div><small class="polish-reason">${E(item.reason)}</small></div>`).join('')}</div>` : '';
+    const auditItems = [
+      r.meta?.provider ? providerLabel(r.meta.provider) : '',
+      r.meta?.model ? E(r.meta.model) : '',
+      r.meta?.fallbackUsed ? `備援自 ${E(r.meta.requestedModel)}` : '',
+      Number.isFinite(tokens) ? `${tokens} tokens` : '',
+      '引文核對通過',
+      execNote ? E(execNote) : '',
+    ].filter(Boolean);
+    return `<p class="ai-summary">${E(d.summary)}</p><h4>優點</h4>${d.strengths.map(x => `<div class="ai-point"><b>${E(x.point)}</b>${renderQuote(x.evidence, x.point)}</div>`).join('')}<h4>待加強</h4>${d.improvements.map(x => `<div class="ai-point"><b>${E(x.point)}</b><p>${E(x.suggestion)}</p>${renderQuote(x.evidence, x.point)}</div>`).join('')}${polishHTML}${d.unassessed?.length ? `<p class="feedback-note">未評估：${d.unassessed.map(E).join('、')}</p>` : ''}<div class="ai-audit-bar">${auditItems.map(item => `<span>${item}</span>`).join('')}</div>`;
+  }
   function comparisonHTML(r) {return `<h4>AI 重答比較</h4><p>${E(r.data.summary)}</p>${r.data.changes.map(x=>`<p><b>${E(x.point)}</b><br>原先：${E(x.before)}<br>重答：${E(x.after)}</p>`).join('')}<p>仍可補充：${r.data.remaining.map(E).join('、')||'無額外項目'}</p>${r.meta?.model?`<small>${r.meta?.provider?`${E(providerLabel(r.meta.provider))} · `:''}${E(r.meta.model)}${fallbackNoteHTML(r.meta)}</small>`:''}`;}
   async function settings() {
     await refresh();
@@ -432,7 +451,7 @@ export function createFeatures(h) {
     const statusDetail=health
       ?`預設文字供應商：${health.defaultProvider?providerLabel(health.defaultProvider):'尚未設定'}<br>OpenAI：${o?.configured?`已設定（文字 ${E(o.textModel)} · 語音 ${E(o.realtimeModel)}）`:'尚未設定'}<br>Gemini：${g?.configured?`已設定（文字 ${E(g.textModel)} · 僅文字面試）`:'尚未設定'}`
       :'尚未連到後端';
-    h.modal('資料、AI 連線與交接',`<div class="dialog-body"><h3>${statusTitle}</h3><p>版本 2.0.0<br>${statusDetail}<br>示範模式隨時可用。AI 模式需要由管理者設定後端金鑰。</p><label class="field"><span>網站存取碼（不是 OpenAI 或 Gemini 金鑰）</span><input id="access-token" type="password" autocomplete="off" placeholder="若管理者有設定才需填入"><small>只存於本次頁面，不會加入備份。</small></label><button class="btn small" data-action="save-access">套用存取碼</button><div class="divider"></div><h3>完整資料移轉</h3><p>包含履歷、題庫、進行中練習、所有歷史、AI 回饋、重答與保存錄音。備份含個人資料，請妥善保存。金鑰與網站存取碼不包含在內。</p><div class="toolbar"><button class="btn primary" data-action="backup-export">下載完整備份</button><button class="btn" data-action="backup-import">還原完整備份</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden><p class="feedback-note">文字最多 3 MB、錄音總量 50 MB。還原前會驗證完整性並下載目前資料的復原副本。跨裝置仍需自行移交備份檔。</p><div class="divider"></div><button class="btn danger" data-action="clear-data">清除本機資料</button></div>`,`<div class="dialog-actions"><button class="btn" data-action="close-dialog">完成</button></div>`);
+    h.modal('資料、AI 連線與交接',`<div class="dialog-body"><h3>${statusTitle}</h3><p>版本 2.0.0<br>${statusDetail}<br>示範模式隨時可用。AI 模式需要由管理者設定後端金鑰。</p><label class="field"><span>網站存取碼（不是 OpenAI 或 Gemini 金鑰）</span><input id="access-token" name="accessToken" type="password" autocomplete="current-password" placeholder="若管理者有設定才需填入"><small>只存於本次頁面，不會加入備份。</small></label><button class="btn small" data-action="save-access">套用存取碼</button><div class="divider"></div><h3>完整資料移轉</h3><p>包含履歷、題庫、進行中練習、所有歷史、AI 回饋、重答與保存錄音。備份含個人資料，請妥善保存。金鑰與網站存取碼不包含在內。</p><div class="toolbar"><button class="btn primary" data-action="backup-export">下載完整備份</button><button class="btn" data-action="backup-import">還原完整備份</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden><p class="feedback-note">文字最多 3 MB、錄音總量 50 MB。還原前會驗證完整性並下載目前資料的復原副本。跨裝置仍需自行移交備份檔。</p><div class="divider"></div><button class="btn danger" data-action="clear-data">清除本機資料</button></div>`,`<div class="dialog-actions"><button class="btn" data-action="close-dialog">完成</button></div>`);
   }
   async function exportBackup() { await disconnect();await h.stopMic();await audioWrites; const backup=await createBackup(h.getState(),await listRecordings());h.download(JSON.stringify(backup),'preplab-backup-'+new Date().toISOString().slice(0,10)+'.json','application/json');return backup; }
   async function restore(file) {
@@ -469,10 +488,35 @@ export function createFeatures(h) {
     const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action,id=b.dataset.id;
     if(busy&&!['close-dialog','dismiss-toast','voice-replay','voice-close'].includes(action)){e.preventDefault();e.stopImmediatePropagation();h.toast('正在處理，請稍候。');return;}
     if(voice?.busy&&['next','followup','finish-early','confirm-finish','mic'].includes(action)){e.preventDefault();e.stopImmediatePropagation();h.toast('請先結束語音回答並等待文字紀錄完成，或點「結束語音」。');return;}
-    const custom=['settings','save-access','backup-export','backup-import','ai-feedback','ai-feedback-all','ai-compare','practice-weaknesses','voice-replay','voice-connect','voice-record','voice-play','voice-close'];
+    const custom=['settings','save-access','backup-export','backup-import','ai-feedback','ai-feedback-all','ai-compare','practice-weaknesses','practice-top-weaknesses','tts-speak','highlight-evidence','voice-replay','voice-connect','voice-record','voice-play','voice-close'];
     if(action==='followup'&&h.current()?.mode==='ai')custom.push('followup');
     if(!custom.includes(action)) {if(['next','pause','confirm-finish','confirm-clear','tour-start'].includes(action)){disconnect();if(action==='confirm-clear')clearAiAudio();}return;}
     e.preventDefault();e.stopImmediatePropagation();
+    if(action==='tts-speak'){const text=b.dataset.text||'',rate=Number(b.dataset.rate)||1;if(!speakEnglish(text,rate))h.toast('目前瀏覽器不支援語音朗讀。');return;}
+    if(action==='highlight-evidence'){
+      const qid=b.dataset.qid||'',quote=String(b.dataset.quote||'').trim();
+      const card=document.querySelector(`.report-card[data-qid="${CSS.escape(qid)}"]`);
+      if(!card||!quote){h.toast('找不到對應原文。');return;}
+      card.querySelectorAll('.evidence-hit').forEach(el=>{el.replaceWith(document.createTextNode(el.textContent));});
+      const norm=s=>s.replace(/\r\n/g,'\n').trim().replace(/^[「『"'`]+|[」』"'`]+$/g,'').replace(/[。，、；：.,;!?]+$/g,'').trim();
+      const needle=norm(quote)||quote;
+      let matched=null;
+      for(const box of card.querySelectorAll('[data-evidence-source]')){
+        const raw=box.textContent||'';
+        const idx=raw.indexOf(quote)>=0?raw.indexOf(quote):raw.indexOf(needle);
+        const len=raw.indexOf(quote)>=0?quote.length:needle.length;
+        if(idx>=0){
+          const parentDetails=box.closest('details');if(parentDetails)parentDetails.open=true;
+          box.innerHTML=E(raw.slice(0,idx))+`<mark class="evidence-hit">${E(raw.slice(idx,idx+len))}</mark>`+E(raw.slice(idx+len));
+          matched=box.querySelector('.evidence-hit');
+          break;
+        }
+      }
+      if(matched){matched.scrollIntoView({behavior:'smooth',block:'center'});h.toast('已在原文標示引文位置');}
+      else h.toast('此引文對應未展開區塊或程式碼，請展開檢視。');
+      return;
+    }
+    if(action==='practice-top-weaknesses'){const stats=computeCrossSessionStats(h.getState().history);const focusText=buildCrossSessionFocusPrompt(stats);if(!focusText){h.toast('尚未累積足夠的 AI 待加強項目。');return;}h.getState().profile.focus=focusText;h.save();h.go('setup');h.toast('已帶入跨場次高頻弱點');return;}
     if(action==='practice-weaknesses'){const s=h.selectedReport();if(!s)return;const focusText=buildFocusPrompt(s);if(!focusText){h.toast('目前尚無待加強重點可帶入。');return;}h.getState().profile.focus=focusText;h.save();h.go('setup');h.toast('已將本場待加強重點帶入「本次想加強的方向」，可調整後開始新練習。');return;}
     if(action==='voice-replay'){
       const audioKey=b.dataset.audioKey||'';
@@ -578,7 +622,7 @@ export function createFeatures(h) {
             h.save();paintVoiceWorkspace();
           },
           onFollowup:prompt=>{if(!valid()||d.followupShown||!prompt.trim())return;d.followupShown=true;d.followupPrompt=prompt;h.save();paintVoiceWorkspace();},
-          onRecording:async(blob,slot)=>{await saveAudio(blob,{sessionId:s.id,questionId:q.id,slot});if(valid())paintVoiceWorkspace();},
+          onRecording:async(blob,slot)=>{const secs=voice?.startedAt?Math.max(0,(Date.now()-voice.startedAt)/1000):0;if(secs>0&&valid()){d.recordingDurationSec=(d.recordingDurationSec||0)+Math.round(secs);h.save();}await saveAudio(blob,{sessionId:s.id,questionId:q.id,slot});if(valid())paintVoiceWorkspace();},
           onTurnSettled:({purpose})=>{if(valid()&&purpose==='acknowledge'){d.voiceCompleted=true;h.save();paintVoiceWorkspace();}},
         });
         await voice.connect({profile:s.profile,question:q,followupPrompt:d.followupShown?d.followupPrompt:''});
@@ -587,6 +631,27 @@ export function createFeatures(h) {
   },true);
   window.addEventListener('hashchange',()=>{if(location.hash!=='#room')disconnect();});
   window.addEventListener('beforeunload',()=>disconnect());
+  async function runGuideResearch({ company, query, button }) {
+    await task(async () => {
+      const s = h.getState();
+      const chosenProvider = reportProvider({ profile: s.profile });
+      const chosenModel = reportModel({ profile: s.profile }, chosenProvider);
+      const r = await researchRequest({
+        provider: chosenProvider,
+        model: chosenModel,
+        company: company.name,
+        role: s.profile?.role || company.defaultRole,
+        query,
+      }, `${company.id}:${Date.now()}`);
+      s.guideResearch ??= {};
+      s.guideResearch[company.id] = r;
+      h.save();
+      notifyFallback(r.meta);
+      if (location.hash === '#guide') h.render();
+      const count = Array.isArray(r.data?.sources) ? r.data.sources.length : 0;
+      h.toast(count ? `已完成整理，附上 ${count} 個可點擊的真實搜尋來源。` : '已完成整理，但未取得搜尋引註網址，請配合下方已查證連結閱讀。');
+    }, { button, busyText: 'AI 正在連網搜尋與整理' });
+  }
   async function ready(){await refresh();try{await loadAudio();}catch(e){h.toast(e.message);}h.render();}
-  return {afterRender,start,task,ready,disconnect,paintVoiceTimer,paintStream,paintStreamFeed,saveAudio,loadAudio,deleteSessionRecordings,clearRecordings,waitAudio:()=>audioWrites,isBusy:()=>busy||!!voice?.busy};
+  return {afterRender,start,task,ready,disconnect,runGuideResearch,paintVoiceTimer,paintStream,paintStreamFeed,saveAudio,loadAudio,deleteSessionRecordings,clearRecordings,waitAudio:()=>audioWrites,isBusy:()=>busy||!!voice?.busy};
 }

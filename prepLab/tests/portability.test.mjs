@@ -90,3 +90,23 @@ test('live mode and liveRawPack roundtrip cleanly in backups and reject invalid 
   badMode.history[0].mode='hacked';
   assert.throws(()=>validateState(badMode),/練習模式/);
 });
+
+test('interviewLanguage, recordingDurationSec, and languagePolish roundtrip cleanly',async()=>{
+  const s=fixture();
+  s.profile.interviewLanguage='bilingual';
+  s.history[0].profile.interviewLanguage='en';
+  s.history[0].answers[0].recordingDurationSec=42;
+  s.history[0].answers[0].aiFeedback={
+    data:{summary:'ok',strengths:[],improvements:[],languagePolish:[{original:'I check null.',improved:'I validate the pointer against nullptr.',reason:'更精確'}],unassessed:[]},
+    meta:{model:'gpt-4.1',provider:'openai'},
+  };
+  const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+  assert.equal(parsed.state.profile.interviewLanguage,'bilingual');
+  assert.equal(parsed.state.history[0].profile.interviewLanguage,'en');
+  assert.equal(parsed.state.history[0].answers[0].recordingDurationSec,42);
+  assert.equal(parsed.state.history[0].answers[0].aiFeedback.data.languagePolish.length,1);
+
+  const badLang=fixture();
+  badLang.profile.interviewLanguage='jp';
+  assert.throws(()=>validateState(badLang),/面試語言/);
+});

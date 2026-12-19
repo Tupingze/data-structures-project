@@ -9,9 +9,9 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - `docs/DEMO.md`（無金鑰／真金鑰 Demo 步驟與驗收清單）
 
 ## 1. Living Status（即時進度看板）
-- **最後更新**：`2026-12-19`
+- **最後更新**：`2026-12-20`
 - **環境與測試基線**：
-  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `73/73` 通過（含 `live` 外部語音指令包生成與分段紀錄包解析、5 階段語音狀態機 `deriveVoiceStage`、第 2 輪 AI 收尾逐字稿與本地遠端音軌錄製重播、`voiceLog`/`voiceCompleted`/`liveRawPack` 備份相容、弱點導向再練一場閉環、程式題追問契約、雙供應商與備援切換、以及體驗修補輔助函式等）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收，且已完成 Gemini 與 OpenAI 真實文字端對端實測。
+  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `83/83` 通過（含 `POST /api/research` 雙供應商搜尋引註與 URL 安全過濾、`company-guide.js` 導覽資料／進度與 URL 清理、`speech-coach.js` 語速 WPM／贅詞高亮／IPA 詞庫、`coding-ring-buffer` 與 `coding-max-consecutive-ones` 三語言韌體題、`computeLineDiff` 回放差異、`computeCrossSessionStats` 跨場次統計、`languagePolish` 原文引文驗證、`interviewLanguage` 雙語與 Realtime 轉寫語言路由、`live` 外部語音指令包與紀錄包解析、5 階段語音狀態機、備份相容等）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收，且已完成 Gemini 與 OpenAI 真實文字端對端實測。
   - 備註：Windows Git checkout 換行符轉換會使舊版 `HANDOFF-MANIFEST.json` 的 `verify:handoff` 報雜湊不符（如 `dist/ai-client.js`），此屬預期；交付打包前重新執行 `npm run handoff` 即可。
 - **接手後四步驟進度（未經同意不可跳步）**：
   - [x] **1｜設定服務**：本機 `.env` 已設定 `OPENAI_API_KEY` 與 `GEMINI_API_KEY`，`/api/health` 驗證兩者皆 `configured: true`（請確認 `.env` 中 `GEMINI_TEXT_MODEL` 為 `gemini-3.5-flash-lite`）。
@@ -44,7 +44,14 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
   - `2026-12-18`：完成 3 項核心體驗升級並通過示範與真實 OpenAI（`gpt-4.1-mini`）瀏覽器端對端驗收：(1) 程式挑戰題補上示範與 AI 追問（針對程式碼與測資執行紀錄）並於回顧顯示追問補充；(2) 修復 `codingReview` 未渲染重答對照與 `editRetake` 未帶入 C/C++ 程式的 Bug，統一文案為「AI」；(3) 回顧頁新增「一鍵生成剩餘 N 題 AI 回饋」與純前端「本場待加強重點清單」彙整（`collectImprovementDigest`）；並修復 `validateEvidence` 外層引號／結尾標點誤殺、`plan` `q.code` 防洩漏同步與深色面板按鈕對比。另接續完成弱點導向再練一場閉環（`profile.focus`／`buildFocusPrompt`）、修復題庫編輯程式題會覆寫清空 C／C++ 起始碼的 Bug 並加上題型條件欄位與三語言預覽、Markdown 匯出補上 `executionHistory` 與隱藏空引文框，以及 4 項體驗修補（AI 按鈕計時等待提示、程式題測資結果於重繪後保留顯示、AI 回饋頁尾依題型誠實顯示執行說明、AI 錯誤提示延長 10 秒並附可手動關閉鈕與下一步建議），離線測試擴充至 `66/66` 通過。
   - `2026-12-19`：依真實麥克風體驗回饋重構即時語音面試流程：(1) 非程式題於 OpenAI 語音可用時改成「AI 即時語音面試／純文字＋本機錄音」互斥二選一分頁（預設語音分頁但不自動連線），徹底分離兩套錄音；(2) 新增 5 步驟進度條與單一情境主按鈕（`deriveVoiceStage`），連線後隱藏「連接語音」改於右上角「結束語音」，主回答與追問階段自動切換文案並於第 2 輪完成後鎖定、高亮「保存並下一題」；(3) 修正 `dist/realtime.js` 僅收追問逐字稿的缺漏，完整顯示 AI 開場、追問與第 2 輪收尾逐字稿（含 `response.done` 保底提取）並保留可展開微調文字欄；(4) 移除無效常駐「播放語音」鈕（改為自動播放被擋時才跳出解鎖條），並以本地 `MediaRecorder` 錄下遠端 WebRTC 音軌提供免額度單句「重播這句」，離線測試擴充至 `70/70` 通過（真實麥克風待重測驗證）。另新增零語音 API 額度的 **`Live 外部語音`** 模式（`mode: 'live'`，保留既有 OpenAI WebRTC 站內語音）：PrepLab 作為 Context & Prompt Offerer 打包職務、履歷、上次弱點與本場題目成嚴格面試官指令包（`buildLiveInterviewPrompt`）供使用者於官方 Gemini / ChatGPT 語音對談，結束後貼回 `=== Qn ===` 分段紀錄包（`parseLiveTranscriptPack`）填入各題草稿並無縫進入回顧頁進行獨立文字 AI 引文檢視與弱點追蹤，離線測試擴充至 `73/73` 通過。
   - `2026-12-19`：完成 Stitch 探索並實作 **Option B — 對話流面試工作台** 於非程式面試練習室（`#room`）：進入非程式非 Live 面試時以 `body.is-room-focus` 隱藏側邊欄、頂欄與頁尾，改為極簡頂欄、單欄置中（`840px`）題目卡（含折疊提示與閱讀題程式框）、統一語音＋文字對話流（`#room-feed`，無分頁與左右硬切），以及底部統一輸入／語音 Dock（`#room-dock`，支援 `改用文字輸入`／`收合文字輸入`、`微調文字稿` 即時同步氣泡且不失焦，保留 `deriveVoiceStage` 狀態機與單句重播）。`npm test` 維持 `73/73` 通過，並以示範模式完成瀏覽器互動與視覺驗收（零 console 錯誤，切換至程式題／總覽頁時正常恢復完整導覽列；尚未重測真實麥克風）。
+  - `2026-12-20`：**Phase 1–3 一次到位 + 全站 UI 去 AI 感大改**：
+    - **Phase 1**：側欄新增「面試須知（`#guide`）」＋ 可擴充目標公司架構（`dist/company-guide.js`）＋ `POST /api/research` 雙供應商連網搜尋引註端點（僅取搜尋引擎中繼資料網址）；瀏覽器實測時已見真實 OpenAI Web Search 快取結果，並修補 inline markdown `[label](url)` 連結渲染與 `utm_*`／percent-encoded URL 顯示清理（`formatCleanDisplayUrl`）。
+    - **Phase 2（預設 `中英混合`）**：`profile.interviewLanguage`（`bilingual` 預設／`zh`／`en`）貫穿 `#setup`、`server/api.mjs` 文字指令、OpenAI Realtime 轉寫語言與 `Live` 指令包；新增 `dist/speech-coach.js`（純前端誠實 WPM 語速＋中英文贅詞高亮統計、16 詞韌體／CS 高頻詞 IPA 發音卡＋`0.75x`/`1.0x` 瀏覽器 TTS 跟讀）；AI `feedback` 新增 `languagePolish` 英文表達改寫（嚴格經 `validateEvidence` 驗證原文，絕不評斷口音）。
+    - **Phase 3（差異化護城河）**：`dist/coding.js` 新增 2 題 MediaTek 韌體向三語言可執行程式挑戰（`coding-ring-buffer`、`coding-max-consecutive-ones`，程式題共 5 題）與 `computeLineDiff`；回顧頁 `#report` 新增 **Edit Replay 時間軸播放器**（滑桿＋播放／暫停＋執行節點標記＋行差異高亮）、**引文核對定位**（點擊 `✓ 已核對原文 · 定位` 反白原文＋AI 稽核條）；歷史頁 `#history` 新增 **跨場次弱點追蹤與測資通過率**（`computeCrossSessionStats`）。
+    - **UI 去 AI 感大改與自我審查修正**：移除全站無意義英文大標（`YOUR NEXT CHAPTER` 等）、側欄勵志金句框與說教式副標；改成扁平高對比工程工作台風格（移除傾斜假終端窗）；依瀏覽器自審修正 `<main>` 黑框 focus outline、IPA 網格改 4×4 對齊底部按鈕、`#questions` 啟用篩選鈕改統一森林綠、hero 副標斷行與空狀態間距。離線測試提升至 **`83/83`** 通過。
 - **近期變更紀錄**：
+  - `2026-12-20`：完成 Phase 1–3 全功能升級（面試須知＋`POST /api/research`、中英混合模式＋誠實口說教練、韌體程式題＋Edit Replay＋引文核對定位＋跨場次弱點追蹤）與全站 UI 去 AI 感重構，離線測試 `83/83` 通過。
+  - `2026-12-20`：完成 Phase 1「面試須知 `#guide`」＋ 目標公司切換架構 ＋ `POST /api/research` 雙供應商搜尋引註端點，離線測試 `77/77` 通過並完成瀏覽器功能驗證。
   - `2026-12-19`：依 Stitch Option B 改版非程式面試練習室為全專注單欄對話流（統一語音＋文字輸入 Dock、即時氣泡同步與 `微調文字稿`），示範模式瀏覽器驗收通過且 `npm test` `73/73`。
   - `2026-12-19`：新增 `Live 外部語音` 模式（指令包打包＋外部紀錄包解析回流至獨立引文回顧，保留站內 OpenAI WebRTC 語音），並重構站內即時語音面試 UI 與狀態機，離線測試提升至 `73/73`。
   - `2026-12-18`：補齊 4 項體驗修補（AI 等待讀秒提示、程式測資結果重繪保留、依題型區分回饋頁尾、可關閉 10 秒 AI 錯誤指引）、新增弱點導向再練一場閉環、修復題庫編輯 C／C++ 起始碼遺失與三語言預覽、補上 Markdown 程式執行紀錄匯出與空引文框隱藏，並完成程式題追問、一鍵全場 AI 回饋、待加強清單彙整與 OpenAI `gpt-4.1-mini` 真實實測。
@@ -75,7 +82,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - **機密保護**：絕不將 `.env`、真實 `OPENAI_API_KEY`（`sk-...`）或個人敏感資料寫入程式碼、文件、commit 或交接壓縮包。
 
 ## 4. 驗證與交付規則（Definition of Done）
-- **測試基線**：目前離線測試 `npm test` 為 `73/73` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
+- **測試基線**：目前離線測試 `npm test` 為 `83/83` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
 - **人工／瀏覽器驗證**：執行 `npm start` 開啟 `http://127.0.0.1:4173`（Windows 亦可雙擊 `start-windows.cmd`）。
 - **交付下一位前**：執行 `npm run handoff` 產生新版 ZIP 與 `HANDOFF-MANIFEST.json`，並對新產出的 `releases/` 內容執行 `npm run verify:handoff` 確認雜湊一致。
 

@@ -45,3 +45,7 @@ export async function interviewRequest(payload, identity) {
   const requestId = await requestIdFor({ identity, payload });
   return apiRequest('/api/interview', { ...payload, requestId });
 }
+export async function researchRequest(payload, identity) {
+  const requestId = await requestIdFor({ identity, kind: 'research', payload });
+  return apiRequest('/api/research', { ...payload, requestId });
+}
