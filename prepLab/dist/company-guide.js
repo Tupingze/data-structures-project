@@ -170,8 +170,88 @@ export function getCompanyById(id) {
   return COMPANIES.find((c) => c.id === id && c.available) || COMPANIES[0];
 }
 
+export function getSelectedCompanyOrNull(id) {
+  if (!id || typeof id !== 'string') return null;
+  return COMPANIES.find((c) => c.id === id && c.available) || null;
+}
+
 export function getAvailableCompanies() {
   return COMPANIES.filter((c) => c.available);
+}
+
+export function ensureCompanyBucket(state, companyId) {
+  const company = getCompanyById(companyId);
+  state.companyData = state.companyData && typeof state.companyData === 'object' ? state.companyData : {};
+  if (!state.companyData[company.id] || typeof state.companyData[company.id] !== 'object') {
+    state.companyData[company.id] = {
+      checklist: {},
+      guideResearch: null,
+      englishResearch: null,
+      pinnedQuestionIds: [],
+      interviewTargetDate: '',
+      prepCycleStartedAt: null,
+      role: company.defaultRole || '',
+      jd: company.defaultJd || '',
+      focus: '',
+    };
+  }
+  const bucket = state.companyData[company.id];
+  if (!bucket.checklist || typeof bucket.checklist !== 'object') bucket.checklist = {};
+  if (!Array.isArray(bucket.pinnedQuestionIds)) bucket.pinnedQuestionIds = [];
+  if (typeof bucket.interviewTargetDate !== 'string') bucket.interviewTargetDate = '';
+  if (bucket.prepCycleStartedAt !== null && typeof bucket.prepCycleStartedAt !== 'string') bucket.prepCycleStartedAt = null;
+  if (typeof bucket.role !== 'string') bucket.role = company.defaultRole || '';
+  if (typeof bucket.jd !== 'string') bucket.jd = company.defaultJd || '';
+  if (typeof bucket.focus !== 'string') bucket.focus = '';
+  return bucket;
+}
+
+export function migrateCompanyState(rawState) {
+  if (!rawState || typeof rawState !== 'object') return rawState;
+  const s = rawState;
+  s.companyData = s.companyData && typeof s.companyData === 'object' ? s.companyData : {};
+
+  // Auto-select MediaTek only for legacy states that already contain real data.
+  const hasLegacyActivity =
+    (Array.isArray(s.history) && s.history.length > 0) ||
+    Boolean(s.active) ||
+    Boolean(s.guideChecklist && Object.keys(s.guideChecklist).length > 0) ||
+    Boolean(s.guideResearch && Object.keys(s.guideResearch).length > 0) ||
+    Boolean(s.englishResearch && Object.keys(s.englishResearch).length > 0) ||
+    (Array.isArray(s.pinnedQuestionIds) && s.pinnedQuestionIds.length > 0);
+
+  if (s.selectedCompany === undefined) {
+    s.selectedCompany = hasLegacyActivity ? 'mediatek' : null;
+  } else if (s.selectedCompany !== null && !getSelectedCompanyOrNull(s.selectedCompany)) {
+    s.selectedCompany = hasLegacyActivity ? 'mediatek' : null;
+  }
+
+  for (const company of getAvailableCompanies()) {
+    const cid = company.id;
+    const existed = Boolean(s.companyData?.[cid] && typeof s.companyData[cid] === 'object');
+    const bucket = ensureCompanyBucket(s, cid);
+    if (s.guideChecklist?.[cid] && !Object.keys(bucket.checklist).length) {
+      bucket.checklist = { ...s.guideChecklist[cid] };
+    }
+    if (s.guideResearch?.[cid] && !bucket.guideResearch) {
+      bucket.guideResearch = s.guideResearch[cid];
+    }
+    if (s.englishResearch?.[cid] && !bucket.englishResearch) {
+      bucket.englishResearch = s.englishResearch[cid];
+    }
+    if (cid === (s.selectedCompany || 'mediatek')) {
+      if (Array.isArray(s.pinnedQuestionIds) && s.pinnedQuestionIds.length && !bucket.pinnedQuestionIds.length) {
+        bucket.pinnedQuestionIds = [...s.pinnedQuestionIds];
+      }
+      if (typeof s.interviewTargetDate === 'string' && s.interviewTargetDate && !bucket.interviewTargetDate) {
+        bucket.interviewTargetDate = s.interviewTargetDate;
+      }
+      if (!existed && s.profile?.role) bucket.role = s.profile.role;
+      if (!existed && s.profile?.jd) bucket.jd = s.profile.jd;
+      if (s.profile?.focus && !bucket.focus) bucket.focus = s.profile.focus;
+    }
+  }
+  return s;
 }
 
 export function getCompanyLabel(companyId) {

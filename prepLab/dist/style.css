@@ -500,3 +500,69 @@ main:focus:not(:focus-visible){outline:none}
   .polish-reason{padding-left:0}
   .hero-visual{border-left:0;border-top:1px solid var(--border)}
 }
+
+/* Unified Company Entry, Portfolio (#companies), Modular #company/* Tabs & Cycle Reset */
+body.no-company-selected [data-company-only]{display:none!important}
+body:not(.no-company-selected) [data-unselected-only]{display:none!important}
+
+.sidebar-company-btn{margin:22px 4px 0;padding:9px 10px;border-radius:10px;border:1px solid var(--border);background:#fafbfa;display:flex;align-items:center;gap:10px;text-align:left;width:calc(100% - 8px);transition:border-color .12s ease-out,background .12s ease-out}
+.sidebar-company-btn:hover{border-color:#9bcab3;background:#f2f9f5}
+.sidebar-company-btn.is-selected{background:#f3faf6;border-color:#c6dfd1}
+.sidebar-company-btn .company-mark.small{width:28px;height:28px;flex:0 0 28px;font-size:13px;border-radius:7px}
+.sidebar-company-plus{width:28px;height:28px;flex:0 0 28px;border-radius:7px;background:#e9f4ee;color:var(--green);display:inline-flex;align-items:center;justify-content:center}
+.sidebar-company-plus .icon{width:15px;height:15px}
+.sidebar-company-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.sidebar-company-text b{font-size:12.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.sidebar-company-text small{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.sidebar-company-switch{font-size:10.5px;font-weight:600;color:var(--green);padding:2px 6px;border-radius:5px;background:#e4f2eb;flex-shrink:0}
+.nav-caption{margin-top:26px}
+
+.company-portfolio-toolbar{margin-bottom:18px;display:flex;gap:10px;align-items:center}
+.company-portfolio-toolbar input{flex:1 1 280px;max-width:480px;height:40px;border:1px solid var(--border);border-radius:8px;padding:0 13px;background:#fff;color:var(--ink);font-size:13px}
+.company-portfolio-toolbar input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(15,95,71,.12)}
+.company-portfolio-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.company-portfolio-card{display:flex;flex-direction:column;gap:12px;padding:20px;transition:border-color .12s ease-out,box-shadow .12s ease-out}
+.company-portfolio-card:not(.is-disabled):hover{border-color:#9bcab3;box-shadow:0 6px 18px rgba(23,33,29,.06)}
+.company-portfolio-card.is-current{border-color:var(--green);background:#f7fbf9}
+.company-portfolio-card.is-disabled{opacity:.68;background:#fafbfa}
+.company-card-top{display:flex;align-items:center;gap:12px}
+.company-card-top .tag{margin-left:auto;flex-shrink:0}
+.company-card-title{min-width:0;flex:1}
+.company-card-title h3{font-size:16px;color:var(--ink);line-height:1.3}
+.company-card-title small{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.company-card-tagline{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:-2px}
+.company-mark.muted{background:#e7eae8;border-color:#d5dbd7;color:#6c7772}
+.company-card-role{font-size:13px;font-weight:500;color:#2c3631;line-height:1.5}
+.company-card-foot{margin-top:auto;padding-top:6px}
+@media(max-width:1024px){.company-portfolio-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.company-portfolio-grid{grid-template-columns:1fr}}
+
+.company-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:5px;margin-bottom:18px;border:1px solid var(--border);border-radius:10px;background:#eef2ef;width:fit-content;max-width:100%}
+.company-tab{padding:7px 14px;border-radius:7px;font-size:12.5px;font-weight:600;color:#4f5a55;white-space:nowrap;transition:background .12s ease-out,color .12s ease-out}
+.company-tab:hover{color:var(--ink);background:rgba(255,255,255,.6)}
+.company-tab.is-active{background:#fff;color:var(--green);box-shadow:0 1px 4px rgba(23,33,29,.08)}
+
+.unselected-onboarding{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;background:#f4faf6;border-color:#b8d9c8}
+.unselected-onboarding h2{font-size:21px;color:var(--ink);margin-bottom:4px}
+.unselected-onboarding p{font-size:13px;color:#415049;line-height:1.6}
+.unselected-onboarding-actions{display:flex;gap:10px;flex-shrink:0}
+
+.journey-reset-link{font-size:11.5px;color:#4a5851;margin-left:2px;padding:3px 9px;border:1px solid var(--border);border-radius:999px;background:#fff;transition:border-color .12s ease-out,color .12s ease-out,background .12s ease-out}
+.journey-reset-link:hover{color:var(--green);border-color:#9bcab3;background:#f3faf6;text-decoration:none}
+.journey-reset-options{display:grid;gap:10px;margin-top:16px}
+.journey-reset-item{display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border:1px solid var(--border);border-radius:9px;background:#fafbfa;cursor:pointer}
+.journey-reset-item:hover{border-color:#b8d9c8;background:#f6fbf8}
+.journey-reset-item input{margin-top:3px;accent-color:var(--green);flex:0 0 auto}
+.journey-reset-item b{display:block;font-size:13px;color:var(--ink)}
+.journey-reset-item small{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+
+@media(max-width:900px){
+  .sidebar-company-btn{margin:16px 0 0;padding:8px;width:100%;justify-content:center}
+  .sidebar-company-text,.sidebar-company-switch{display:none}
+}
+@media(max-width:640px){
+  .sidebar-company-btn{display:none}
+  .company-tabs{width:100%;overflow-x:auto;flex-wrap:nowrap}
+  .unselected-onboarding-actions{width:100%}
+  .unselected-onboarding-actions .btn{width:100%}
+}

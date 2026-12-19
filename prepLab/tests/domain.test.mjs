@@ -9,7 +9,8 @@ import {
   sanitizePinnedIds, movePinnedId, computeDaysUntil, computePrepJourney,
 } from '../dist/domain.js';
 import {
-  COMPANIES, getCompanyById, getAvailableCompanies, getCompanyLabel, questionMatchesCompany,
+  COMPANIES, getCompanyById, getSelectedCompanyOrNull, getAvailableCompanies, ensureCompanyBucket, migrateCompanyState,
+  getCompanyLabel, questionMatchesCompany,
   computeChecklistProgress, buildSafeResearchHref, extractResearchHost, formatCleanDisplayUrl,
 } from '../dist/company-guide.js';
 import {
@@ -526,4 +527,75 @@ test('pinned question queue helpers and prep journey planner compute honest next
   assert.equal(progressed.stages[2].status, 'done');
   assert.equal(progressed.recommended.step, 4);
   assert.equal(progressed.recommended.ctaAction, 'practice-top-weaknesses');
+});
+
+test('company state migration isolates per-company buckets and keeps fresh state unselected', () => {
+  assert.equal(getSelectedCompanyOrNull(null), null);
+  assert.equal(getSelectedCompanyOrNull('unknown'), null);
+  assert.equal(getSelectedCompanyOrNull('mediatek')?.id, 'mediatek');
+
+  const fresh = migrateCompanyState({ history: [], profile: { role: 'R' } });
+  assert.equal(fresh.selectedCompany, null);
+  assert.ok(fresh.companyData.mediatek);
+
+  const legacy = migrateCompanyState({
+    history: [{ id: 'h1' }],
+    guideChecklist: { mediatek: { 'mtk-cv': true } },
+    pinnedQuestionIds: ['q1'],
+    interviewTargetDate: '2026-12-30',
+    profile: { role: 'FW', jd: 'C/C++', focus: 'ISR' },
+  });
+  assert.equal(legacy.selectedCompany, 'mediatek');
+  assert.equal(legacy.companyData.mediatek.checklist['mtk-cv'], true);
+  assert.deepEqual(legacy.companyData.mediatek.pinnedQuestionIds, ['q1']);
+  assert.equal(legacy.companyData.mediatek.interviewTargetDate, '2026-12-30');
+  assert.equal(legacy.companyData.mediatek.role, 'FW');
+  assert.equal(legacy.companyData.mediatek.focus, 'ISR');
+
+  const b = ensureCompanyBucket(fresh, 'mediatek');
+  b.checklist['mtk-cv'] = true;
+  assert.equal(ensureCompanyBucket(fresh, 'mediatek').checklist['mtk-cv'], true);
+});
+
+test('prep journey supports prepCycleStartedAt reset without dropping history weaknesses', () => {
+  const company = getCompanyById('mediatek');
+  const qs = [{ id: 'q1' }];
+  const doneChecklist = Object.fromEntries(company.checklist.map((item) => [item.id, true]));
+  const oldSession = {
+    id: 'old-1',
+    finishedAt: '2026-12-10T10:00:00.000Z',
+    questions: [{ id: 'q1' }],
+    answers: [{ questionId: 'q1', retakeText: 'retake', executionHistory: [{ results: [{ passed: true }] }], aiFeedback: { data: { improvements: [{ point: '死結', suggestion: '鎖順序' }] } } }],
+    profile: { interviewLanguage: 'bilingual' },
+  };
+  const oldSession2 = {
+    ...oldSession,
+    id: 'old-2',
+    finishedAt: '2026-12-12T10:00:00.000Z',
+  };
+
+  const completed = computePrepJourney({
+    selectedCompany: 'mediatek',
+    questions: qs,
+    companyData: { mediatek: { checklist: doneChecklist, prepCycleStartedAt: null } },
+    history: [oldSession2, oldSession],
+  }, company, new Date('2026-12-20T10:00:00.000Z'));
+  assert.equal(completed.allDone, true);
+  assert.equal(completed.completedCount, 4);
+  assert.equal(completed.recommended.ctaAction, 'open-reset-cycle');
+
+  const reset = computePrepJourney({
+    selectedCompany: 'mediatek',
+    questions: qs,
+    companyData: { mediatek: { checklist: doneChecklist, prepCycleStartedAt: '2026-12-20T00:00:00.000Z' } },
+    history: [oldSession2, oldSession],
+  }, company, new Date('2026-12-20T10:00:00.000Z'));
+  assert.equal(reset.allDone, false);
+  assert.equal(reset.cycleSessionCount, 0);
+  assert.equal(reset.stages[0].status, 'done');
+  assert.equal(reset.stages[1].status, 'pending');
+  assert.equal(reset.stages[2].status, 'pending');
+  assert.equal(reset.stages[3].status, 'pending');
+  // Weaknesses from full history remain available for targeted retry.
+  assert.equal(reset.stages[3].ctaAction, 'practice-top-weaknesses');
 });

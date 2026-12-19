@@ -129,3 +129,38 @@ test('question companyId roundtrips safely in backups',async()=>{
   tooManyPins.pinnedQuestionIds=['a','b','c','d','e','f'];
   assert.throws(()=>validateState(tooManyPins),/最多 5 題/);
 });
+
+test('selectedCompany null and companyData buckets roundtrip and validate safely',async()=>{
+  const s=fixture();
+  s.selectedCompany=null;
+  s.companyData={
+    mediatek:{
+      checklist:{'mtk-cv':true},
+      guideResearch:null,
+      englishResearch:null,
+      pinnedQuestionIds:[s.questions[0].id],
+      interviewTargetDate:'2026-12-28',
+      prepCycleStartedAt:'2026-12-20T00:00:00.000Z',
+      role:'韌體工程師',
+      jd:'C/C++',
+      focus:'RTOS',
+    },
+  };
+  const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+  assert.equal(parsed.state.selectedCompany,null);
+  assert.equal(parsed.state.companyData.mediatek.checklist['mtk-cv'],true);
+  assert.equal(parsed.state.companyData.mediatek.interviewTargetDate,'2026-12-28');
+  assert.equal(parsed.state.companyData.mediatek.prepCycleStartedAt,'2026-12-20T00:00:00.000Z');
+
+  const badCycle=fixture();
+  badCycle.companyData={mediatek:{prepCycleStartedAt:'not-a-date'}};
+  assert.throws(()=>validateState(badCycle),/新一輪開始日期/);
+
+  const badPins=fixture();
+  badPins.companyData={mediatek:{pinnedQuestionIds:['1','2','3','4','5','6']}};
+  assert.throws(()=>validateState(badPins),/最多 5 題/);
+
+  const badDate=fixture();
+  badDate.companyData={mediatek:{interviewTargetDate:'12-28-2026'}};
+  assert.throws(()=>validateState(badDate),/目標面試日期/);
+});

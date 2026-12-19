@@ -212,6 +212,26 @@ export function validateState(state) {
   if (state.interviewTargetDate !== undefined && state.interviewTargetDate !== '') {
     if (typeof state.interviewTargetDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(state.interviewTargetDate)) fail('目標面試日期格式不正確。');
   }
+  if (state.selectedCompany !== undefined && state.selectedCompany !== null) {
+    identifier(state.selectedCompany, '目標公司');
+  }
+  if (state.companyData !== undefined) {
+    if (!isObject(state.companyData)) fail('公司模組資料格式不正確。');
+    for (const [cid, bucket] of Object.entries(state.companyData)) {
+      identifier(cid, '公司代碼');
+      if (!isObject(bucket)) fail('公司模組資料項目格式不正確。');
+      if (bucket.pinnedQuestionIds !== undefined) {
+        if (!Array.isArray(bucket.pinnedQuestionIds) || bucket.pinnedQuestionIds.length > 5) fail('自選待練題目清單最多 5 題。');
+        bucket.pinnedQuestionIds.forEach((qid) => identifier(qid, '自選題目編號'));
+      }
+      if (bucket.interviewTargetDate !== undefined && bucket.interviewTargetDate !== '') {
+        if (typeof bucket.interviewTargetDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(bucket.interviewTargetDate)) fail('目標面試日期格式不正確。');
+      }
+      if (bucket.prepCycleStartedAt !== undefined && bucket.prepCycleStartedAt !== null) {
+        date(bucket.prepCycleStartedAt, '新一輪開始');
+      }
+    }
+  }
   return sessions;
 }
 

@@ -10,14 +10,16 @@
 <a class="skip" href="#main">跳到主要內容</a>
 <aside class="sidebar" aria-label="主要導覽">
   <a class="brand" href="#dashboard"><span class="brand-symbol">p<span>↗</span></span><span>prep<span class="brand-light">lab</span><small>工程面試練習室</small></span></a>
+  <button type="button" class="sidebar-company-btn" id="sidebar-company-btn" data-action="open-companies" aria-label="選擇或切換目標公司"></button>
   <div class="nav-caption">功能</div>
   <nav>
     <a href="#dashboard" data-nav="dashboard"><span data-icon="grid"></span>總覽</a>
-    <a href="#guide" data-nav="guide"><span data-icon="compass"></span>面試須知</a>
-    <a href="#setup" data-nav="setup"><span data-icon="mic"></span>開始面試<span class="nav-plus">＋</span></a>
-    <a href="#english" data-nav="english"><span data-icon="wave"></span>英文練習</a>
+    <a href="#companies" data-nav="companies" data-unselected-only="true"><span data-icon="layers"></span>選擇公司</a>
+    <a href="#company/process" data-nav="company" data-company-only="true"><span data-icon="compass"></span>公司準備</a>
+    <a href="#setup" data-nav="setup" data-company-only="true"><span data-icon="mic"></span>開始面試<span class="nav-plus">＋</span></a>
+    <a href="#english" data-nav="english" data-company-only="true"><span data-icon="wave"></span>英文練習</a>
+    <a href="#questions" data-nav="questions" data-company-only="true"><span data-icon="file"></span>題目管理</a>
     <a href="#history" data-nav="history"><span data-icon="clock"></span>練習紀錄</a>
-    <a href="#questions" data-nav="questions"><span data-icon="layers"></span>題目管理</a>
   </nav>
   <div class="sidebar-bottom"><div class="local-user"><span class="avatar">P</span><div>本機工作區<small>資料保存於瀏覽器</small></div><button class="icon-button" data-action="settings" aria-label="資料設定"><span data-icon="settings"></span></button></div></div>
 </aside>

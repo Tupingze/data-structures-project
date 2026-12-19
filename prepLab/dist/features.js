@@ -596,7 +596,7 @@ export function createFeatures(h) {
   },true);
   window.addEventListener('hashchange',()=>{if(location.hash!=='#room')disconnect();});
   window.addEventListener('beforeunload',()=>disconnect());
-  async function runGuideResearch({ company, query, button, cacheKey = 'guideResearch', viewHash = '#guide' }) {
+  async function runGuideResearch({ company, query, button, cacheKey = 'guideResearch', viewHash = '#company/research' }) {
     await task(async () => {
       const s = h.getState();
       const chosenProvider = reportProvider({ profile: s.profile });
@@ -610,9 +610,12 @@ export function createFeatures(h) {
       }, `${cacheKey}:${company.id}:${Date.now()}`);
       s[cacheKey] ??= {};
       s[cacheKey][company.id] = r;
+      s.companyData ??= {};
+      s.companyData[company.id] ??= {};
+      s.companyData[company.id][cacheKey] = r;
       h.save();
       notifyFallback(r.meta);
-      if (location.hash === viewHash) h.render();
+      if (location.hash === viewHash || (viewHash === '#company/research' && location.hash === '#guide')) h.render();
       const count = Array.isArray(r.data?.sources) ? r.data.sources.length : 0;
       h.toast(count ? `已完成整理，附上 ${count} 個可點擊的真實搜尋來源。` : '已完成整理，但未取得搜尋引註網址，請配合已查證連結閱讀。');
     }, { button, busyText: 'AI 正在連網搜尋與整理' });
