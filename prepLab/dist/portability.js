@@ -63,6 +63,7 @@ function question(value) {
     check.keywords.forEach((keyword) => text(keyword, '提示字詞', 1000));
   }
   if (value.kind !== undefined && !['discussion', 'code-review', 'coding'].includes(value.kind)) fail('題目類型格式不正確。');
+  if (value.companyId !== undefined) text(value.companyId, '適用公司', 100);
   if (value.starterCode !== undefined) {
     if (!isObject(value.starterCode)) fail('不同語言的起始程式格式不正確。');
     for (const language of ['python', 'c', 'cpp']) if (value.starterCode[language] !== undefined) text(value.starterCode[language], `${language} 起始程式`, 30000);

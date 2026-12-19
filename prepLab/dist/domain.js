@@ -299,7 +299,17 @@ export const ADDITIONAL_QUESTIONS = [
   ...CODE_REVIEW_QUESTIONS,
 ];
 
-export const QUESTION_BANK = [...DEFAULT_QUESTIONS, ...ADDITIONAL_QUESTIONS, ...ADVANCED_CODING_CHALLENGES];
+export const MEDIATEK_QUESTION_IDS = new Set([
+  'system-buffer',
+  'interrupt-handler',
+  'peripheral-bus-choice',
+  'coding-ring-buffer',
+  'coding-max-consecutive-ones',
+]);
+export const QUESTION_BANK = [...DEFAULT_QUESTIONS, ...ADDITIONAL_QUESTIONS, ...ADVANCED_CODING_CHALLENGES].map((q) => ({
+  ...q,
+  companyId: q.companyId || (MEDIATEK_QUESTION_IDS.has(q.id) ? 'mediatek' : 'common'),
+}));
 
 const asText = (value) => typeof value === 'string' ? value : '';
 const nonBlank = (value) => asText(value).trim().length > 0;

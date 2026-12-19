@@ -11,7 +11,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 ## 1. Living Status（即時進度看板）
 - **最後更新**：`2026-12-20`
 - **環境與測試基線**：
-  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `83/83` 通過（含 `POST /api/research` 雙供應商搜尋引註與 URL 安全過濾、`company-guide.js` 導覽資料／進度與 URL 清理、`speech-coach.js` 語速 WPM／贅詞高亮／IPA 詞庫、`coding-ring-buffer` 與 `coding-max-consecutive-ones` 三語言韌體題、`computeLineDiff` 回放差異、`computeCrossSessionStats` 跨場次統計、`languagePolish` 原文引文驗證、`interviewLanguage` 雙語與 Realtime 轉寫語言路由、`live` 外部語音指令包與紀錄包解析、5 階段語音狀態機、備份相容等）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收，且已完成 Gemini 與 OpenAI 真實文字端對端實測。
+  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `84/84` 通過（含 `companyId` 公司分池與 `questionMatchesCompany`、`POST /api/research` 雙供應商搜尋引註與 URL 安全過濾、`company-guide.js` 導覽資料／進度與 URL 清理、`speech-coach.js` 語速 WPM／贅詞高亮／IPA 詞庫、`coding-ring-buffer` 與 `coding-max-consecutive-ones` 三語言韌體題、`computeLineDiff` 回放差異、`computeCrossSessionStats` 跨場次統計、`languagePolish` 原文引文驗證、`interviewLanguage` 雙語與 Realtime 轉寫語言路由、`live` 外部語音指令包與紀錄包解析、5 階段語音狀態機、備份相容等）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收，且已完成 Gemini 與 OpenAI 真實文字端對端實測。
   - 備註：Windows Git checkout 換行符轉換會使舊版 `HANDOFF-MANIFEST.json` 的 `verify:handoff` 報雜湊不符（如 `dist/ai-client.js`），此屬預期；交付打包前重新執行 `npm run handoff` 即可。
 - **接手後四步驟進度（未經同意不可跳步）**：
   - [x] **1｜設定服務**：本機 `.env` 已設定 `OPENAI_API_KEY` 與 `GEMINI_API_KEY`，`/api/health` 驗證兩者皆 `configured: true`（請確認 `.env` 中 `GEMINI_TEXT_MODEL` 為 `gemini-3.5-flash-lite`）。
@@ -50,6 +50,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
     - **Phase 3（差異化護城河）**：`dist/coding.js` 新增 2 題 MediaTek 韌體向三語言可執行程式挑戰（`coding-ring-buffer`、`coding-max-consecutive-ones`，程式題共 5 題）與 `computeLineDiff`；回顧頁 `#report` 新增 **Edit Replay 時間軸播放器**（滑桿＋播放／暫停＋執行節點標記＋行差異高亮）、**引文核對定位**（點擊 `✓ 已核對原文 · 定位` 反白原文＋AI 稽核條）；歷史頁 `#history` 新增 **跨場次弱點追蹤與測資通過率**（`computeCrossSessionStats`）。
     - **UI 去 AI 感大改與自我審查修正**：移除全站無意義英文大標（`YOUR NEXT CHAPTER` 等）、側欄勵志金句框與說教式副標；改成扁平高對比工程工作台風格（移除傾斜假終端窗）；依瀏覽器自審修正 `<main>` 黑框 focus outline、IPA 網格改 4×4 對齊底部按鈕、`#questions` 啟用篩選鈕改統一森林綠、hero 副標斷行與空狀態間距。離線測試提升至 **`83/83`** 通過。
 - **近期變更紀錄**：
+  - `2026-12-20`：依 Stitch 設計稿完成非程式練習室 `#room` V2 改版：新增 `語音對談 | 文字回答` 切換滑桿、真實麥克風聲紋模組（`dist/waveform.js` Web Audio API `AnalyserNode`）、草稿送出流（打字不鏡像到氣泡，送出自動追問、移除冗餘 `查看追問` 鈕）、3 階段單一主按鈕與切換防衝突保護（收音中確認對話框、轉寫中鎖定滑桿、未送出文字草稿保留提示）；同時將側欄 `英文練習` 移至 `開始面試` 下方，並為 `#questions` 題庫與抽題加入目標公司分池（`聯發科 專屬`／`通用題庫`、`適用範圍` 篩選與編輯選單）。瀏覽器完整流程實測通過（零 console 錯誤），`npm test` 提升至 `84/84`。
   - `2026-12-20`：新增獨立側欄頁「英文練習（`#english`）」，將 16 詞 IPA 發音卡自 `#guide` 移出，加入公司／職缺英文要求說明與獨立連網查詢（`state.englishResearch`）、IPA 關鍵字篩選、6 句工程面試短句跟讀（TTS `0.75x`/`1.0x`），以及一鍵開啟中英混合／全英文模擬；`npm test` 維持 `83/83` 通過。
   - `2026-12-20`：完成 Phase 1–3 全功能升級（面試須知＋`POST /api/research`、中英混合模式＋誠實口說教練、韌體程式題＋Edit Replay＋引文核對定位＋跨場次弱點追蹤）與全站 UI 去 AI 感重構，離線測試 `83/83` 通過。
   - `2026-12-20`：完成 Phase 1「面試須知 `#guide`」＋ 目標公司切換架構 ＋ `POST /api/research` 雙供應商搜尋引註端點，離線測試 `77/77` 通過並完成瀏覽器功能驗證。
@@ -83,7 +84,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - **機密保護**：絕不將 `.env`、真實 `OPENAI_API_KEY`（`sk-...`）或個人敏感資料寫入程式碼、文件、commit 或交接壓縮包。
 
 ## 4. 驗證與交付規則（Definition of Done）
-- **測試基線**：目前離線測試 `npm test` 為 `83/83` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
+- **測試基線**：目前離線測試 `npm test` 為 `84/84` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
 - **人工／瀏覽器驗證**：執行 `npm start` 開啟 `http://127.0.0.1:4173`（Windows 亦可雙擊 `start-windows.cmd`）。
 - **交付下一位前**：執行 `npm run handoff` 產生新版 ZIP 與 `HANDOFF-MANIFEST.json`，並對新產出的 `releases/` 內容執行 `npm run verify:handoff` 確認雜湊一致。
 

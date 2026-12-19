@@ -8,7 +8,7 @@ import {
   computeCrossSessionStats, buildCrossSessionFocusPrompt,
 } from '../dist/domain.js';
 import {
-  COMPANIES, getCompanyById, getAvailableCompanies,
+  COMPANIES, getCompanyById, getAvailableCompanies, getCompanyLabel, questionMatchesCompany,
   computeChecklistProgress, buildSafeResearchHref, extractResearchHost, formatCleanDisplayUrl,
 } from '../dist/company-guide.js';
 import {
@@ -416,6 +416,15 @@ test('company guide data, checklist progress, and URL sanitizer stay safe and ac
   assert.equal(extractResearchHost('https://www.dcard.tw/f/tech_job'), 'dcard.tw');
   assert.equal(formatCleanDisplayUrl('https://careers.mediatek.com/zh-tw/how-we-hire?utm_source=openai&lang=zh'), 'careers.mediatek.com/zh-tw/how-we-hire?lang=zh');
   assert.equal(formatCleanDisplayUrl('javascript:alert(1)'), '');
+  assert.equal(getCompanyLabel('common'), '通用題庫');
+  assert.equal(getCompanyLabel('mediatek'), '聯發科 專屬');
+  assert.equal(questionMatchesCompany({ companyId: 'mediatek' }, 'mediatek', 'company'), true);
+  assert.equal(questionMatchesCompany({ companyId: 'common' }, 'mediatek', 'company'), false);
+  assert.equal(questionMatchesCompany({ companyId: 'common' }, 'mediatek', 'common'), true);
+  assert.equal(questionMatchesCompany({ companyId: 'mediatek' }, 'tsmc', 'all'), false);
+  assert.equal(questionMatchesCompany({}, 'mediatek', 'all'), true);
+  assert.ok(QUESTION_BANK.some((q) => q.id === 'coding-ring-buffer' && q.companyId === 'mediatek'));
+  assert.ok(QUESTION_BANK.some((q) => q.id === 'coding-two-sum' && q.companyId === 'common'));
 });
 
 test('speech metrics compute honest WPM/fillers and highlight safely without XSS', () => {

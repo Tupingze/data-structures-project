@@ -174,6 +174,19 @@ export function getAvailableCompanies() {
   return COMPANIES.filter((c) => c.available);
 }
 
+export function getCompanyLabel(companyId) {
+  if (!companyId || companyId === 'common') return '通用題庫';
+  const found = COMPANIES.find((c) => c.id === companyId);
+  return found ? `${found.shortName} 專屬` : String(companyId);
+}
+
+export function questionMatchesCompany(question, companyId, scope = 'all') {
+  const qCompany = question?.companyId || 'common';
+  if (scope === 'company') return qCompany === companyId;
+  if (scope === 'common') return qCompany === 'common';
+  return qCompany === 'common' || qCompany === companyId;
+}
+
 export function computeChecklistProgress(company, checkedMap = {}) {
   const items = Array.isArray(company?.checklist) ? company.checklist : [];
   const total = items.length;

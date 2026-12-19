@@ -389,6 +389,51 @@ body.is-room-focus .toast{left:50%}
 .shadow-actions{display:flex;gap:6px;margin-top:auto}
 @media(max-width:860px){.shadow-grid{grid-template-columns:1fr}}
 
+/* Interview Room V2: Mode Slider + Live Waveform + Clean Draft-Send Dock */
+.voice-stage-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mode-slider{position:relative;display:inline-grid;grid-template-columns:repeat(2,minmax(120px,1fr));padding:4px;border-radius:999px;background:#ecefec;border:1px solid var(--border);gap:0}
+.mode-slider-thumb{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:999px;background:#fff;box-shadow:0 1px 4px rgba(23,33,29,.12);transition:transform .2s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.mode-slider[data-active="text"] .mode-slider-thumb{transform:translateX(100%)}
+.mode-slider-btn{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:transparent;padding:7px 14px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap;transition:color .16s ease-out}
+.mode-slider-btn.is-active{color:var(--green)}
+.mode-slider-btn:disabled{cursor:not-allowed;opacity:.55}
+.mode-slider-btn .icon{width:15px;height:15px}
+.stream-round-pill{font:11.5px var(--mono);font-weight:600;color:#2c3631;padding:4px 10px;border-radius:999px;background:#f2f5f2;border:1px solid var(--border)}
+.mode-draft-notice{font-size:12px;color:#7a4e10;background:#fff7e8;border:1px solid #f0d7a6;border-radius:8px;padding:8px 12px}
+.voice-stage-card{gap:14px}
+.voice-stage-center{display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px 16px;border:1px solid var(--border);border-radius:12px;background:#fafbfa}
+.voice-stage-status{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#2c3631}
+.voice-stage-status i{width:8px;height:8px;border-radius:50%;background:#99a49e}
+.voice-stage-status.is-live{color:#a83c35}
+.voice-stage-status.is-live i{background:#c23f35;box-shadow:0 0 0 4px rgba(194,63,53,.18)}
+.live-waveform{display:flex;align-items:center;justify-content:center;gap:4px;height:48px;width:100%;max-width:340px}
+.live-waveform i{display:block;width:4px;height:6px;border-radius:999px;background:var(--green);opacity:.35;transition:height .06s linear,opacity .08s linear}
+.live-waveform.is-live i{background:#b43f37}
+.voice-stage-btn{min-width:210px;min-height:42px;border-radius:999px}
+.voice-stage-btn.is-recording{background:#b43f37;border-color:#b43f37;box-shadow:0 0 0 4px rgba(180,63,55,.15)}
+.voice-stage-btn.is-recording:hover{background:#962f28;border-color:#962f28}
+.stream-dock-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.stream-dock-left-links{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.stream-skip-link{border:0;background:transparent;color:var(--muted);font-size:12px;padding:4px 2px;cursor:pointer}
+.stream-skip-link:hover:not(:disabled){color:var(--ink);text-decoration:underline}
+.stream-dock-complete{padding:14px 18px}
+.stream-complete-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.stream-composer textarea#room-draft-input{width:100%;min-height:86px;max-height:220px;resize:vertical;border:1px solid var(--border);border-radius:10px;background:#fafbfa;color:var(--ink);padding:11px 14px;font-size:14px;line-height:1.65}
+.stream-composer textarea#room-draft-input:focus{outline:none;border-color:var(--green);background:#fff;box-shadow:0 0 0 3px rgba(15,95,71,.12)}
+@media(max-width:640px){
+  .voice-stage-top{flex-direction:column;align-items:stretch}
+  .mode-slider{width:100%}
+  .stream-round-pill{align-self:flex-start}
+  .voice-stage-btn{width:100%}
+  .stream-dock-actions{flex-direction:column-reverse;align-items:stretch}
+  .stream-dock-actions>.btn.primary{width:100%}
+}
+/* Clean multi-group filter bar on #questions without orphan clear button */
+.question-filter-grid{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 18px}
+.question-filter-grid>label{min-width:170px}
+.question-clear{margin-left:auto;align-self:flex-end}
+@media(max-width:640px){.question-clear{margin-left:0;width:100%}}
+
 /* Focus & Polish fixes from self-review */
 main:focus:not(:focus-visible){outline:none}
 .hero p{max-width:480px}

@@ -227,13 +227,15 @@ export function createFeatures(h) {
     const hasLogAiFollowup = entries.some(item => item.role === 'ai' && item.purpose === 'followup');
     const hasLogUserFollowup = entries.some(item => item.role === 'user' && item.purpose === 'followup');
     const mainAudioKey = `${s.id}:${q.id}:main`, followupAudioKey = `${s.id}:${q.id}:followup`;
-    if (!hasLogUserMain && (d.text?.trim() || h.audioURLs.has(mainAudioKey))) {
+    const mainSubmitted = Boolean(d.textSubmitted || (d.text?.trim() && (d.followupShown || hasLogUserMain)) || h.audioURLs.has(mainAudioKey));
+    const followupSubmitted = Boolean(d.followupSubmitted || d.voiceCompleted || (d.followupText?.trim() && hasLogUserFollowup) || h.audioURLs.has(followupAudioKey));
+    if (!hasLogUserMain && mainSubmitted) {
       entries.push({ id: 'user-main', role: 'user', purpose: 'main', text: d.text });
     }
     if (!hasLogAiFollowup && d.followupShown && d.followupPrompt?.trim()) {
       entries.push({ id: 'text-followup', role: 'ai', purpose: 'followup', text: d.followupPrompt });
     }
-    if (!hasLogUserFollowup && (d.followupText?.trim() || h.audioURLs.has(followupAudioKey))) {
+    if (!hasLogUserFollowup && followupSubmitted) {
       entries.push({ id: 'user-followup', role: 'user', purpose: 'followup', text: d.followupText });
     }
     if (liveAiDelta?.text?.trim() && !entries.some(item => item.id === liveAiDelta.id)) {
@@ -253,8 +255,8 @@ export function createFeatures(h) {
     const hasAiQuestion = entries.some(item => item.role === 'ai' && item.purpose === 'question');
     if (!hasAiQuestion) {
       const openingText = rtReady
-        ? '點擊下方「開啟語音面試」，面試官會用中文唸出本題；也可以直接切換文字輸入整理思路，對話紀錄會即時留在這裡。'
-        : `請先說說你會怎麼思考這個問題，再補充你的理由與驗證方式。${q.code ? '你可以展開上方程式片段並直接修改，或' : ''}直接在下方輸入回答重點後請 ${label} 追問。`;
+        ? '請在下方選擇「語音對談」或「文字回答」開始作答；送出主回答後會自動進行一次追問。'
+        : `請在下方輸入或錄製主回答，送出後 ${label} 會針對內容提出一次追問。`;
       parts.push(`<article class="stream-turn is-interviewer"><div class="stream-turn-head"><span class="stream-turn-author">面試官</span><span id="voice-status" class="${statusPillClass}" role="status"><i></i>${E(openingStatus)}</span>${disconnectBtn}</div><div class="stream-bubble"><p class="stream-bubble-text">${E(openingText)}</p></div></article>`);
     }
     const roleLabel = entry => {
@@ -289,57 +291,20 @@ export function createFeatures(h) {
         const footHTML = replayBtn
           ? `<div class="stream-bubble-foot"><span class="stream-bubble-meta">${h.icon('wave')} <span>已保存語音紀錄</span></span>${replayBtn}</div>`
           : '';
-        parts.push(`<article class="stream-turn is-candidate" data-turn-field="${field}" data-entry-id="${E(entry.id)}"><div class="stream-turn-head"><span>${E(roleLabel(entry))} · ${modeText}</span><button type="button" class="stream-chip stream-chip-subtle" data-action="edit-turn" data-field="${field}" ${s.paused ? 'disabled' : ''}>${h.icon('edit')} 微調文字稿</button></div><div class="stream-bubble"><p class="stream-bubble-text">${bodyText}</p>${footHTML}</div></article>`);
+        const editBtn = entry.text?.trim()
+          ? `<button type="button" class="stream-chip stream-chip-subtle" data-action="edit-turn" data-field="${field}" ${s.paused ? 'disabled' : ''}>${h.icon('edit')} 編輯</button>`
+          : '';
+        parts.push(`<article class="stream-turn is-candidate" data-turn-field="${field}" data-entry-id="${E(entry.id)}"><div class="stream-turn-head"><span>${E(roleLabel(entry))} · ${modeText}</span>${editBtn}</div><div class="stream-bubble"><p class="stream-bubble-text">${bodyText}</p>${footHTML}</div></article>`);
       }
     });
     feed.innerHTML = parts.join('');
   }
   function paintStreamDock(opts = {}) {
-    const dock = $('#room-dock');
-    const s = h.current(), q = h.question(), d = h.draft();
-    if (!dock || !s || !q || !d || s.mode !== 'ai' || q.kind === 'coding') return;
-    const activeEl = document.activeElement;
-    if (!opts.forceDock && activeEl && dock.contains(activeEl) && activeEl.tagName === 'TEXTAREA') return;
-    const roomProvider = s.planMeta?.provider || resolveClientProvider(s.profile?.aiProvider);
-    const label = providerLabel(roomProvider);
-    const rtReady = !health || Boolean(health.realtimeConfigured);
-    const stage = opts.stage || buildAiStage(s, q, d);
-    const isConnected = Boolean(voice && !voice.closed);
-    const { composerOpen, editingField } = h.getComposerState?.() || { composerOpen: null, editingField: null };
-    const targetField = editingField === 'text' || (editingField === 'followupText' && d.followupShown)
-      ? editingField
-      : (d.followupShown ? 'followupText' : 'text');
-    const isComposerShown = composerOpen !== null ? composerOpen : !rtReady;
-    const fieldValue = d[targetField] || '';
-    const fieldId = targetField === 'followupText' ? 'followup-answer' : 'answer';
-    const fieldLabel = targetField === 'followupText' ? '追問回答文字稿' : '主回答文字稿';
-    const fieldPlaceholder = targetField === 'followupText' ? '輸入追問補充，或微調語音轉寫的誤字……' : '輸入你的思考與作法，或微調語音轉寫的誤字……';
-    const charCount = fieldValue.replace(/\s+/g, '').length;
-    const isLast = s.index === s.questions.length - 1;
-    const nextLabel = isLast ? '完成並查看回顧' : '保存並下一題';
-    let leftPrimaryHTML = '';
-    if (rtReady) {
-      if (stage.phase === 'completed') {
-        leftPrimaryHTML = `<span class="stream-completed-pill">✓ 本題兩輪語音已完成</span>`;
-      } else {
-        const actionAttr = stage.primaryAction ? `data-action="${stage.primaryAction}"` : '';
-        const btnClass = stage.isRecording ? 'stream-btn-voice voice-rec-btn recording' : 'stream-btn-voice';
-        const btnText = stage.isRecording ? `${stage.primaryLabel} · ${formatClock(voice?.startedAt)}` : stage.primaryLabel;
-        leftPrimaryHTML = `<button type="button" class="${btnClass}" ${actionAttr} data-base-label="${E(stage.primaryLabel)}" ${stage.primaryDisabled ? 'disabled' : ''}>${h.icon('mic')} <span>${E(btnText)}</span></button>`;
-      }
-    } else {
-      leftPrimaryHTML = `<button type="button" class="stream-btn-voice" data-action="mic" ${s.paused ? 'disabled' : ''}>${h.icon('mic')} <span id="mic-label">錄下口頭回答</span></button>`;
+    // Unified V2 dock (mode slider + waveform + draft-send flow) is rendered by app.js.
+    if (h.paintUnifiedDock) {
+      h.paintUnifiedDock({ stage: opts.stage || buildAiStage(h.current(), h.question(), h.draft()), ...opts });
+      return;
     }
-    const manualFollowupHTML = (!d.followupShown && !isConnected)
-      ? `<button type="button" class="stream-btn-secondary" data-action="followup" ${s.paused ? 'disabled' : ''}>請 ${E(label)} 追問</button>`
-      : '';
-    const composerHTML = isComposerShown
-      ? `<div class="stream-composer"><div class="stream-composer-head"><label for="${fieldId}">${fieldLabel}</label><span id="char-count">${charCount} 字元</span></div><textarea id="${fieldId}" maxlength="${targetField === 'followupText' ? 10000 : 20000}" placeholder="${fieldPlaceholder}" ${s.paused ? 'disabled' : ''}>${E(fieldValue)}</textarea></div>`
-      : '';
-    const voiceHintHTML = (rtReady && stage.hint && stage.phase !== 'completed')
-      ? `<p class="stream-voice-hint">${E(stage.hint)}</p>`
-      : '';
-    dock.innerHTML = `<div class="stream-dock-card">${composerHTML}${voiceHintHTML}<div class="stream-dock-bar"><div class="stream-dock-left">${leftPrimaryHTML}${manualFollowupHTML}<button type="button" class="stream-chip" data-action="toggle-composer">${h.icon('keyboard')} ${isComposerShown ? '收合文字輸入' : '改用文字輸入'}</button></div><button type="button" class="stream-btn-next${stage.phase === 'completed' ? ' is-primary' : ''}" data-action="next" ${s.paused ? 'disabled' : ''}>${nextLabel} ${h.icon('arrow')}</button></div></div>`;
   }
   function paintStream(opts = {}) {
     const s = h.current(), q = h.question(), d = h.draft();
@@ -652,6 +617,41 @@ export function createFeatures(h) {
       h.toast(count ? `已完成整理，附上 ${count} 個可點擊的真實搜尋來源。` : '已完成整理，但未取得搜尋引註網址，請配合已查證連結閱讀。');
     }, { button, busyText: 'AI 正在連網搜尋與整理' });
   }
+  async function requestAutoFollowup(s, q, d, { button } = {}) {
+    await task(async () => {
+      if (s.paused || d.followupShown) return;
+      if (!d.text?.trim() && !h.audioURLs.has(`${s.id}:${q.id}:main`)) return;
+      const r = await interviewRequest({
+        action: 'followup',
+        provider: s.planMeta?.provider || s.profile?.aiProvider || 'auto',
+        model: s.profile?.aiModel || 'auto',
+        profile: s.profile,
+        question: q,
+        answer: d,
+      }, `${s.id}:${q.id}`);
+      if (h.current()?.id !== s.id || h.question()?.id !== q.id) return;
+      d.followupShown = true;
+      d.followupPrompt = r.data.followup;
+      d.followupMeta = r.meta;
+      h.save();
+      h.render();
+      notifyFallback(r.meta);
+      $('#room-draft-input')?.focus();
+    }, button ? { button, busyText: '面試官思考追問中' } : {});
+  }
   async function ready(){await refresh();try{await loadAudio();}catch(e){h.toast(e.message);}h.render();}
-  return {afterRender,start,task,ready,disconnect,runGuideResearch,paintVoiceTimer,paintStream,paintStreamFeed,saveAudio,loadAudio,deleteSessionRecordings,clearRecordings,waitAudio:()=>audioWrites,isBusy:()=>busy||!!voice?.busy};
+  return {
+    afterRender,start,task,ready,disconnect,runGuideResearch,requestAutoFollowup,
+    paintVoiceTimer,paintStream,paintStreamFeed,saveAudio,loadAudio,
+    deleteSessionRecordings,clearRecordings,waitAudio:()=>audioWrites,
+    isBusy:()=>busy||!!voice?.busy,
+    isRealtimeReady:()=>Boolean(!health||health.realtimeConfigured),
+    isVoiceConnected:()=>Boolean(voice&&!voice.closed),
+    isVoiceRecording:()=>Boolean(voice?.recording),
+    isVoicePending:()=>Boolean(voice?.pending),
+    getVoiceStream:()=>voice?.stream||null,
+    getVoiceStage:()=>{const s=h.current(),q=h.question(),d=h.draft();return (s&&q&&d)?buildAiStage(s,q,d):null;},
+    getProviderLabel:()=>{const s=h.current();return providerLabel(s?.planMeta?.provider||resolveClientProvider(s?.profile?.aiProvider));},
+    syncVoiceWaveform:()=>{if(voice?.recording&&voice?.stream)h.startWaveform?.(voice.stream);else if(!h.isLocalRecording?.())h.stopWaveform?.();},
+  };
 }

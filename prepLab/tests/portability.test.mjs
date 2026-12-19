@@ -110,3 +110,10 @@ test('interviewLanguage, recordingDurationSec, and languagePolish roundtrip clea
   badLang.profile.interviewLanguage='jp';
   assert.throws(()=>validateState(badLang),/面試語言/);
 });
+
+test('question companyId roundtrips safely in backups',async()=>{
+  const s=fixture();
+  s.questions[0].companyId='mediatek';
+  const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+  assert.equal(parsed.state.questions[0].companyId,'mediatek');
+});
