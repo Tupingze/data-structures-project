@@ -1,5 +1,5 @@
 import {QUESTION_BANK,RETIRED_QUESTION_IDS,DEFAULT_PROFILE,buildQueue,analyzeAnswer,compareAnswers,summarizeSession,ensureDraft,collectImprovementDigest,latestExecutionForLanguage,LIVE_EXPORT_TRIGGER_TEXT,buildLiveInterviewPrompt,parseLiveTranscriptPack,computeCrossSessionStats,MAX_PINNED_QUESTIONS,sanitizePinnedIds,movePinnedId,computePrepJourney} from './domain.js';
-import {COMPANIES,MAX_CUSTOM_COMPANIES,getAllCompanies,getAvailableCompanies,getCompanyById,getSelectedCompanyOrNull,getEffectiveCompany,ensureCompanyBucket,migrateCompanyState,getCompanyLabel,questionMatchesCompany,computeChecklistProgress,buildSafeResearchHref,extractResearchHost,formatCleanDisplayUrl,createBlankCompany,normalizeCustomCompany,sanitizeCompanyQuestions,buildCompanyPackPrompt,parseCompanyPackResponse,buildModulePrompt,parseModuleResponse} from './company-guide.js';
+import {COMPANIES,MAX_CUSTOM_COMPANIES,getAllCompanies,getAvailableCompanies,getCompanyById,getSelectedCompanyOrNull,getEffectiveCompany,ensureCompanyBucket,migrateCompanyState,getCompanyLabel,questionMatchesCompany,computeChecklistProgress,buildSafeResearchHref,extractResearchHost,formatCleanDisplayUrl,createBlankCompany,normalizeCustomCompany,sanitizeCompanyQuestions,buildCompanyPackPrompt,parseCompanyPackResponse,buildModulePrompt,parseModuleResponse,validateCompanyInput,findDuplicateCompany} from './company-guide.js';
 import {INTERVIEW_LANGUAGE_OPTIONS,TECH_GLOSSARY,SHADOWING_SENTENCES,analyzeSpeechMetrics,highlightFillersHtml,canSpeak} from './speech-coach.js';
 import {createWaveformMeter,renderWaveformBars} from './waveform.js';
 import {createFeatures} from './features.js';
@@ -45,7 +45,8 @@ let recorder=null,mediaStream=null,recordStarted=0,micPending=false,recordingDon
 let audioURLs=new Map();
 const features=createFeatures({getState:()=>state,setState:v=>{state=migrateCompanyState(v);reportId=null;},current,question,draft,selectedReport,esc,icon,toast,save,render,modal,closeDialog,go,download,stopMic,captureCodeChange,codingModified,audioURLs,getComposerState:()=>({composerOpen,editingField}),setComposerState:(patch={})=>{if('composerOpen' in patch)composerOpen=patch.composerOpen;if('editingField' in patch)editingField=patch.editingField;},paintUnifiedDock,startWaveform:stream=>{const el=$('#room-waveform');if(el)waveform.start(stream,el);},stopWaveform:()=>waveform.stop(),isLocalRecording:()=>recorder?.state==='recording'});
 const dialog=$('#dialog');
-function toast(message,options={}){const isError=options?.tone==='error',ms=Number(options?.duration)>0?Number(options.duration):(isError?10000:3800),el=$('#toast');el.classList.toggle('is-error',isError);el.setAttribute('role',isError?'alert':'status');if(isError)el.innerHTML=`<span>${esc(message)}</span><button type="button" class="toast-close" data-action="dismiss-toast" aria-label="關閉提示">✕</button>`;else el.textContent=message;el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible','is-error'),ms);}
+function hideToast(el=$('#toast')){if(!el)return;el.classList.remove('visible','is-error');try{if(el.matches(':popover-open'))el.hidePopover();}catch{}}
+function toast(message,options={}){const isError=options?.tone==='error',ms=Number(options?.duration)>0?Number(options.duration):(isError?10000:3800),el=$('#toast');el.classList.toggle('is-error',isError);el.setAttribute('role',isError?'alert':'status');if(isError)el.innerHTML=`<span>${esc(message)}</span><button type="button" class="toast-close" data-action="dismiss-toast" aria-label="關閉提示">✕</button>`;else el.textContent=message;try{if(typeof el.showPopover==='function'){if(el.matches(':popover-open'))el.hidePopover();el.showPopover();}}catch{}el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>hideToast(el),ms);}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch{if(!storageNotice){toast('瀏覽器無法保存紀錄；目前內容仍可使用，請匯出後再離開。');storageNotice=true;}}}
 function uid(){return crypto.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`;}
 function formatDate(iso){return new Intl.DateTimeFormat('zh-TW',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso));}
@@ -164,13 +165,17 @@ function openAddCompanyModal(opts={}){
 }
 function openCompanyPreviewModal(draftPack){
  pendingCompanyDraft=draftPack;
- const {company,questions}=draftPack;
+ const {company,questions,meta}=draftPack;
  const remaining=Math.max(0,100-state.questions.length);
+ const isLowConf=Boolean(meta?.lowConfidence||(company.origin==='ai'&&!company.sources?.length));
+ const warnHTML=isLowConf
+  ? `<div class="preview-warning-banner"><b>公開資料有限：未查到可驗證的來源網址</b><p>${esc(meta?.validityReason||'以下內容僅依職務性質整理通用準備架構，建議先確認是否符合目標團隊再匯入。')}</p></div>`
+  : '';
  const qHTML=questions.length
   ? `<div class="company-preview-questions">${questions.map((q,i)=>`<label class="journey-reset-item"><input type="checkbox" data-preview-q="${i}" ${i<remaining?'checked':''} ${i>=remaining?'disabled':''}><span><b>${esc(q.title)} <span class="tag">${q.kind==='code-review'?'程式閱讀':'問答'}</span> <span class="tag">${esc(q.level)}</span></b><small>${esc(q.prompt.slice(0,95))}${q.prompt.length>95?'…':''}</small></span></label>`).join('')}</div>`
   : '<p class="feedback-note">未包含專屬新題目，仍會保留通用題庫與程式挑戰。</p>';
  const srcText=company.sources?.length?`已核對 ${company.sources.length} 個真實來源網址`:'未附外部網址（可於面經搜尋頁補充）';
- modal('確認匯入公司工作區',`<div class="dialog-body"><div class="company-preview-summary"><div class="role-head"><span class="company-mark">${esc(company.mark)}</span><div><h3>${esc(company.name)}</h3><small>${esc(company.tagline)}</small></div><span class="tag matched">${esc(originLabel(company.origin))}</span></div><div class="tag-row" style="margin-top:12px"><span class="tag">職務：${esc(company.defaultRole)}</span><span class="tag">${company.stages.length} 步流程</span><span class="tag">${company.checklist.length} 項清單</span><span class="tag">${esc(srcText)}</span></div></div><div class="divider"></div><div class="section-title"><h3>預計加入題庫的專屬題目</h3><span class="tag">題庫剩餘額度 ${remaining} 題</span></div><p class="feedback-note" style="margin:0 0 10px">這些題目均標註為練習設計，非公司真實洩漏考題；你可取消勾選不想匯入的題目。</p>${qHTML}</div>`,`<div class="dialog-actions"><button type="button" class="btn" data-action="open-add-company">返回修改</button><button type="button" class="btn primary" data-action="confirm-import-company">加入並切換到此公司 ${icon('arrow')}</button></div>`);
+ modal('確認匯入公司工作區',`<div class="dialog-body">${warnHTML}<div class="company-preview-summary"><div class="role-head"><span class="company-mark">${esc(company.mark)}</span><div><h3>${esc(company.name)}</h3><small>${esc(company.tagline)}</small></div><span class="tag matched">${esc(originLabel(company.origin))}</span></div><div class="tag-row" style="margin-top:12px"><span class="tag">職務：${esc(company.defaultRole)}</span><span class="tag">${company.stages.length} 步流程</span><span class="tag">${company.checklist.length} 項清單</span><span class="tag">${esc(srcText)}</span></div></div><div class="divider"></div><div class="section-title"><h3>預計加入題庫的專屬題目</h3><span class="tag">題庫剩餘額度 ${remaining} 題</span></div><p class="feedback-note" style="margin:0 0 10px">這些題目均標註為練習設計，非公司真實洩漏考題；你可取消勾選不想匯入的題目。</p>${qHTML}</div>`,`<div class="dialog-actions"><button type="button" class="btn" data-action="open-add-company">返回修改</button><button type="button" class="btn primary" data-action="confirm-import-company">加入並切換到此公司 ${icon('arrow')}</button></div>`);
 }
 function openModulePromptModal(moduleKey){
  const company=selectedCompany();
@@ -638,7 +643,7 @@ document.addEventListener('keydown',e=>{
 
 document.addEventListener('click',async e=>{if(e.target.closest('.skip')){e.preventDefault();$('#main').focus();return;}const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action,id=b.dataset.id;
  if(action==='close-dialog'){closeDialog();return;}
- if(action==='dismiss-toast'){clearTimeout(toastTimer);$('#toast').classList.remove('visible','is-error');return;}
+ if(action==='dismiss-toast'){clearTimeout(toastTimer);hideToast($('#toast'));return;}
  if(action==='live-copy-prompt'){const s=current();if(!s)return;await copyText(buildLiveInterviewPrompt({profile:s.profile,questions:s.questions}),'已複製面試官指令包！貼到 Gemini 或 ChatGPT 即可開始語音面試。');return;}
  if(action==='live-copy-finish'){await copyText(LIVE_EXPORT_TRIGGER_TEXT,'已複製收尾輸出指令！聊完後貼給對方即可產生標準紀錄包。');return;}
  if(action==='live-clear-pack'){const s=current();if(!s||s.paused)return;s.liveRawPack='';save();render();return;}
@@ -931,7 +936,13 @@ document.addEventListener('submit',async e=>{
   const f=new FormData(e.target);
   const companyName=String(f.get('companyName')||'').trim(),role=String(f.get('role')||'').trim(),notes=String(f.get('notes')||'').trim(),questionCount=Number(f.get('questionCount'))||5;
   const provider=String(f.get('aiProvider')||'auto'),model=String(f.get('aiModel')||'auto');
-  if(!companyName||!role){toast('請填寫公司名稱與目標職務');return;}
+  const check=validateCompanyInput(companyName,role);
+  if(!check.ok){toast(check.message,{tone:'error',duration:7000});return;}
+  const dup=findDuplicateCompany(companyName,getAvailableCompanies(state.customCompanies));
+  if(dup){
+   toast(dup.id==='mediatek'?`「${dup.name}」已是內建公司工作區，請直接從目標公司列表選擇。`:`已存在「${dup.name}」工作區；若要重新生成，請先在列表刪除舊公司。`,{tone:'error',duration:8000});
+   return;
+  }
   addCompanyCtx={...addCompanyCtx,name:companyName,role,notes,questionCount,aiProvider:provider,aiModel:model};
   const submitBtn=$('#ac-submit-btn');
   const progressBox=$('#ac-progress');
@@ -965,15 +976,23 @@ document.addEventListener('submit',async e=>{
   const company=normalizeCustomCompany(res.data.company,{existingIds,preferredId:addCompanyCtx.presetId,origin:'ai',groundedSources:res.data.company.sources||[]});
   const questions=sanitizeCompanyQuestions(res.data.questions,company.id,state.questions.map(q=>q.id));
   const research=res.data.research?{data:res.data.research,meta:res.meta}:null;
-  openCompanyPreviewModal({company,questions,research});
+  openCompanyPreviewModal({company,questions,research,meta:res.meta});
   return;
  }
  if(e.target.id==='add-company-manual-form'){
   e.preventDefault();
   const f=new FormData(e.target);
+  const rawName=String(f.get('name')||'').trim(),rawRole=String(f.get('role')||'').trim();
+  const check=validateCompanyInput(rawName,rawRole);
+  if(!check.ok){toast(check.message,{tone:'error',duration:7000});return;}
+  const dup=findDuplicateCompany(rawName,getAvailableCompanies(state.customCompanies));
+  if(dup){
+   toast(dup.id==='mediatek'?`「${dup.name}」已是內建公司工作區，請直接從目標公司列表選擇。`:`已存在「${dup.name}」工作區，請勿重複建立。`,{tone:'error',duration:8000});
+   return;
+  }
   try{
    const existingIds=getAvailableCompanies(state.customCompanies).map(c=>c.id);
-   const company=createBlankCompany({name:String(f.get('name')||''),shortName:String(f.get('shortName')||''),role:String(f.get('role')||''),jd:String(f.get('jd')||''),preferredId:addCompanyCtx.presetId,existingIds});
+   const company=createBlankCompany({name:rawName,shortName:String(f.get('shortName')||''),role:rawRole,jd:String(f.get('jd')||''),preferredId:addCompanyCtx.presetId,existingIds});
    state.customCompanies=Array.isArray(state.customCompanies)?state.customCompanies:[];
    if(state.customCompanies.length>=MAX_CUSTOM_COMPANIES&&!state.customCompanies.some(c=>c.id===company.id)){toast(`自訂公司上限為 ${MAX_CUSTOM_COMPANIES} 家。`,{tone:'error'});return;}
    const idx=state.customCompanies.findIndex(c=>c.id===company.id);

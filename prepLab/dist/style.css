@@ -579,6 +579,9 @@ body:not(.no-company-selected) [data-unselected-only]{display:none!important}
 .modal-tab.is-active{background:#fff;color:var(--green);box-shadow:0 1px 4px rgba(23,33,29,.08)}
 
 .company-preview-summary{padding:14px 16px;border:1px solid #c6dfd1;border-radius:10px;background:#f4faf6}
+.preview-warning-banner{padding:11px 14px;margin-bottom:12px;border:1px solid #e6c687;border-radius:9px;background:#fff8e8;color:#6c4810;font-size:12.5px;line-height:1.55}
+.preview-warning-banner b{display:block;font-size:13px;margin-bottom:2px}
+.preview-warning-banner p{margin:0}
 .company-preview-questions{display:grid;gap:8px;max-height:260px;overflow:auto;padding-right:2px}
 .company-preview-questions .tag{margin-left:4px;font-size:10px}
 
@@ -589,6 +592,11 @@ body:not(.no-company-selected) [data-unselected-only]{display:none!important}
 }
 
 /* AI Company Generation Inline Progress Banner */
+.toast[popover]{inset:auto;bottom:27px;left:calc(50% + 116px);margin:0;border:0;overflow:visible}
+body.is-room-focus .toast[popover]{left:50%}
+@media(max-width:1150px){.toast[popover]{left:calc(50% + 100px)}}
+@media(max-width:900px){.toast[popover]{left:calc(50% + 38px)}}
+@media(max-width:640px){.toast[popover]{left:50%;bottom:78px}}
 #add-company-ai-form .field{margin-bottom:13px}
 #add-company-ai-form .field textarea{min-height:68px}
 .ai-gen-progress{display:flex;align-items:flex-start;gap:12px;margin-top:12px;padding:12px 14px;border:1px solid #9bcab3;border-radius:9px;background:#eef7f2;color:#123f30}

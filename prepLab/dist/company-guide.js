@@ -211,6 +211,51 @@ function shortHash(str) {
   return h.toString(36).slice(0, 6) || '1';
 }
 
+const LETTER_RE = /[A-Za-z\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const ALNUM_CJK_RE = /[A-Za-z0-9\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+
+function isPlausibleLabel(raw) {
+  const s = String(raw ?? '').trim();
+  if (s.length < 2) return false;
+  if (/^https?:\/\//i.test(s)) return false;
+  if (!LETTER_RE.test(s)) return false;
+  const alnumCount = (s.match(ALNUM_CJK_RE) || []).length;
+  if (alnumCount < 2) return false;
+  const compact = s.replace(/\s+/g, '');
+  if (/^\d+$/.test(compact)) return false;
+  if (/^(.)\1+$/u.test(compact)) return false;
+  return true;
+}
+
+export function validateCompanyInput(companyName, role) {
+  const name = String(companyName ?? '').trim();
+  const targetRole = String(role ?? '').trim();
+  if (!isPlausibleLabel(name)) {
+    return { ok: false, message: '請輸入有效的公司名稱（至少 2 個中英文字元，不可為純數字、純符號、網址或重複單字元）。' };
+  }
+  if (!isPlausibleLabel(targetRole)) {
+    return { ok: false, message: '請輸入有效的目標職務名稱（至少 2 個中英文字元，不可為純數字、純符號或無意義字元）。' };
+  }
+  return { ok: true };
+}
+
+export function findDuplicateCompany(companyName, availableCompanies = []) {
+  const raw = String(companyName ?? '').trim();
+  if (!raw) return null;
+  const norm = raw.toLowerCase();
+  const isMtkAlias = /\bmediatek\b|聯發科|聯發科技/i.test(raw);
+  const candidateSlug = slugifyCompanyId(raw, []);
+  for (const c of Array.isArray(availableCompanies) ? availableCompanies : []) {
+    if (!c || !c.available) continue;
+    if (isMtkAlias && c.id === 'mediatek') return c;
+    if (String(c.name || '').trim().toLowerCase() === norm) return c;
+    if (String(c.shortName || '').trim().toLowerCase() === norm) return c;
+    if (c.id === norm) return c;
+    if (!candidateSlug.startsWith('co-') && c.id === candidateSlug) return c;
+  }
+  return null;
+}
+
 export function buildQuickSearchLinks(shortName, name = shortName) {
   const shortLabel = clampStr(shortName || name, 40) || '目標公司';
   const fullLabel = clampStr(name || shortName, 120) || shortLabel;

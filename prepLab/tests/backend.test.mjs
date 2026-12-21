@@ -589,6 +589,8 @@ test('dynamic profile.companyName is injected into interview and realtime instru
 
 test('POST /api/company-generate runs two-stage search + structured JSON on OpenAI and Gemini with metadata-only URLs',async()=>{
   const validPack={
+    validity:'valid',
+    validityReason:'',
     company:{
       name:'TSMC 台積電',
       shortName:'台積電',
@@ -692,4 +694,70 @@ test('POST /api/company-generate runs two-stage search + structured JSON on Open
     body:JSON.stringify({requestId:'cg-bad-kind',companyName:'TSMC',role:'SWE',questionCount:3}),
   }));
   assert.equal(badRes.status,502);
+});
+
+test('POST /api/company-generate rejects garbage inputs before calling upstream and surfaces invalid/uncertain validity honestly',async()=>{
+  let upstreamCalls=0;
+  const zeroCostApi=handler({},async()=>{upstreamCalls++;throw Error('should not call upstream');});
+  for(const [id,cName,cRole] of [
+    ['g-sym','???','SWE'],
+    ['g-num','123456','SWE'],
+    ['g-rep','aaaaa','SWE'],
+    ['g-short','a','SWE'],
+    ['g-url','https://evil.com','SWE'],
+    ['g-role','Google','11111'],
+  ]){
+    const res=await zeroCostApi(new Request('http://127.0.0.1:4173/api/company-generate',{
+      method:'POST',
+      headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+      body:JSON.stringify({requestId:id,companyName:cName,role:cRole}),
+    }));
+    assert.equal(res.status,400,id);
+    assert.equal((await res.json()).error.code,'INVALID_INPUT',id);
+  }
+  assert.equal(upstreamCalls,0);
+
+  const packBase={
+    company:{
+      name:'Test',shortName:'Test',mark:'T',tagline:'t',defaultRole:'SWE',defaultJd:'jd',defaultSearchQuery:'q',
+      englishExpectation:{level:'未知',summary:'s',searchQuery:'q',searchPresets:[]},
+      searchPresets:[],
+      stages:[{title:'s1',duration:'1d',summary:'sum',bullets:['b'],tip:'t',ctaAction:'guide-apply-role'}],
+      checklist:[{group:'g',label:'l'}],
+    },
+    questions:[{id:'q1',kind:'discussion',title:'t',category:'c',level:'基礎',prompt:'p',code:'',followup:'f',hint:'h',checks:[]}],
+  };
+
+  let invStep=0;
+  const invalidApi=handler({},async()=>{
+    invStep++;
+    if(invStep===1)return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'no results',annotations:[]}]}]}));
+    return responseData({...packBase,validity:'invalid',validityReason:'看起來是無意義亂碼，無法辨識為真實公司。'});
+  });
+  const invRes=await invalidApi(new Request('http://127.0.0.1:4173/api/company-generate',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'cg-invalid',companyName:'asdfghjkl',role:'SWE'}),
+  }));
+  assert.equal(invRes.status,422);
+  const invJson=await invRes.json();
+  assert.equal(invJson.error.code,'INVALID_COMPANY_INPUT');
+  assert.ok(invJson.error.message.includes('無意義亂碼'));
+
+  let uncStep=0;
+  const uncertainApi=handler({},async()=>{
+    uncStep++;
+    if(uncStep===1)return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'limited data',annotations:[]}]}]}));
+    return responseData({...packBase,validity:'uncertain',validityReason:'公開資料有限，內容依職務性質整理。'});
+  });
+  const uncRes=await uncertainApi(new Request('http://127.0.0.1:4173/api/company-generate',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'cg-uncertain',companyName:'小新創工作室',role:'後端工程師'}),
+  }));
+  assert.equal(uncRes.status,200);
+  const uncJson=await uncRes.json();
+  assert.equal(uncJson.meta.lowConfidence,true);
+  assert.equal(uncJson.meta.validity,'uncertain');
+  assert.ok(uncJson.meta.validityReason.includes('公開資料有限'));
 });

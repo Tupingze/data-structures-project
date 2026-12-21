@@ -13,7 +13,7 @@ import {
   ensureCompanyBucket, migrateCompanyState, getCompanyLabel, questionMatchesCompany,
   computeChecklistProgress, buildSafeResearchHref, extractResearchHost, formatCleanDisplayUrl,
   createBlankCompany, normalizeCustomCompany, buildCompanyPackPrompt, parseCompanyPackResponse,
-  buildModulePrompt, parseModuleResponse,
+  buildModulePrompt, parseModuleResponse, validateCompanyInput, findDuplicateCompany,
 } from '../dist/company-guide.js';
 import {
   TECH_GLOSSARY, SHADOWING_SENTENCES, analyzeSpeechMetrics, highlightFillersHtml,
@@ -695,4 +695,18 @@ test('computePrepJourney isolates sessions per companyId and Live prompt include
 
   const livePrompt = buildLiveInterviewPrompt({ profile: { companyName: 'Google Taiwan', role: 'Backend SWE' }, questions: [] });
   assert.ok(livePrompt.includes('目標公司：Google Taiwan'));
+});
+
+test('validateCompanyInput and findDuplicateCompany block garbage and duplicate companies', () => {
+  for (const [name, role] of [['TSMC', 'SWE'], ['3M', '韌體工程師'], ['聯發科', '系統軟體'], ['Google Taiwan', 'Backend Engineer'], ['HP', 'QA'], ['LINE', 'iOS']]) {
+    assert.equal(validateCompanyInput(name, role).ok, true, `${name} / ${role}`);
+  }
+  for (const [name, role] of [['???', 'SWE'], ['123456', 'SWE'], ['aaaaa', 'SWE'], ['a', 'SWE'], ['https://evil.com', 'SWE'], ['Google', '11111'], ['Google', '!!!']]) {
+    assert.equal(validateCompanyInput(name, role).ok, false, `${name} / ${role}`);
+  }
+  const available = [getCompanyById('mediatek'), createBlankCompany({ name: 'Acme Labs', role: 'SWE', existingIds: ['mediatek'] })];
+  assert.equal(findDuplicateCompany('聯發科', available)?.id, 'mediatek');
+  assert.equal(findDuplicateCompany('MediaTek', available)?.id, 'mediatek');
+  assert.equal(findDuplicateCompany('acme labs', available)?.name, 'Acme Labs');
+  assert.equal(findDuplicateCompany('NVIDIA', available), null);
 });
