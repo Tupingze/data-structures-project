@@ -28,6 +28,6 @@ const server=http.createServer(async(req,res)=>{try{
   if(!path.startsWith(root+sep)||relative.split('/').some(s=>s.startsWith('.'))||relative.startsWith('server/')){res.writeHead(403);res.end('Forbidden');return;}
   const data=await readFile(path);res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':relative.endsWith('.gz')?'public, max-age=31536000, immutable':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'});res.end(req.method==='HEAD'?undefined:data);
 }catch{res.writeHead(404);res.end('Not found');}});
-const configuredProviders=[process.env.OPENAI_API_KEY?`openai(${process.env.OPENAI_TEXT_MODEL||'gpt-4.1'})`:null,process.env.GEMINI_API_KEY?`gemini(${process.env.GEMINI_TEXT_MODEL||'gemini-3.5-flash-lite'})`:null].filter(Boolean);
+const configuredProviders=[process.env.OPENAI_API_KEY?`openai(${process.env.OPENAI_TEXT_MODEL||'gpt-4.1'})`:null,process.env.GEMINI_API_KEY?`gemini(${process.env.GEMINI_TEXT_MODEL||'gemini-3.5-flash-lite'})`:null,process.env.SIMLI_API_KEY?'simli-avatar':null].filter(Boolean);
 server.listen(port,host,()=>console.log(`Local: http://${host.includes(':')?'['+host+']':host}:${port}\nAI: ${configuredProviders.length?`${configuredProviders.join(', ')} configured (default: ${process.env.AI_PROVIDER||'auto'}; not yet verified)`:'not configured; demo available'}`));
 for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(()=>process.exit(0)));

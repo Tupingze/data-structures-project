@@ -6,7 +6,7 @@ export const MAX_STATE_BYTES = 3 * 1024 * 1024;
 export const MAX_RECORDINGS = 2000;
 const MAX_DEPTH = 40;
 const badNames = new Set(['__proto__', 'prototype', 'constructor']);
-const secretNames = new Set(['apikey', 'openaiapikey', 'geminiapikey', 'accesstoken', 'appaccesstoken', 'authorization', 'clientsecret', 'secretkey', 'bearertoken']);
+const secretNames = new Set(['apikey', 'openaiapikey', 'geminiapikey', 'simliapikey', 'accesstoken', 'appaccesstoken', 'authorization', 'clientsecret', 'secretkey', 'bearertoken']);
 const fail = (message) => { throw new Error(message); };
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const bytes = (value) => new TextEncoder().encode(value).byteLength;

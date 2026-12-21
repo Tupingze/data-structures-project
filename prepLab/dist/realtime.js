@@ -2,9 +2,9 @@ import { apiRequest } from './ai-client.js';
 
 /** Native speech-to-speech transport; app owns question count, slots and persistence. */
 export class InterviewVoice {
-  constructor({ onState = () => {}, onTranscript = () => {}, onFollowup = () => {}, onRecording = () => {}, onError = () => {}, onAiDelta = () => {}, onAiMessage = () => {}, onAiAudio = () => {}, onAutoplayBlocked = () => {}, onTurnSettled = () => {} } = {}) {
-    Object.assign(this, { onState, onTranscript, onFollowup, onRecording, onError, onAiDelta, onAiMessage, onAiAudio, onAutoplayBlocked, onTurnSettled });
-    this.pc = null; this.channel = null; this.stream = null; this.audio = null; this.remoteStream = null;
+  constructor({ onState = () => {}, onTranscript = () => {}, onFollowup = () => {}, onRecording = () => {}, onError = () => {}, onAiDelta = () => {}, onAiMessage = () => {}, onAiAudio = () => {}, onAutoplayBlocked = () => {}, onTurnSettled = () => {}, onRemoteStream = () => {} } = {}) {
+    Object.assign(this, { onState, onTranscript, onFollowup, onRecording, onError, onAiDelta, onAiMessage, onAiAudio, onAutoplayBlocked, onTurnSettled, onRemoteStream });
+    this.pc = null; this.channel = null; this.stream = null; this.audio = null; this.remoteStream = null; this.remoteMuted = false;
     this.recording = false; this.closed = true; this.pending = false; this.purpose = null; this.slot = 'main';
     this.items = new Map(); this.pendingSlot = null; this.recorder = null;
     this.remoteRecorder = null; this.remoteRecorderTurnId = null; this.remoteStopTimer = null;
@@ -76,6 +76,8 @@ export class InterviewVoice {
         if (!valid()) return;
         this.remoteStream = event.streams[0];
         audio.srcObject = this.remoteStream;
+        audio.muted = this.remoteMuted;
+        try { this.onRemoteStream(this.remoteStream); } catch {}
         Promise.resolve(audio.play())
           .then(() => { if (valid()) this.onAutoplayBlocked(false); })
           .catch(() => { if (valid()) this.onAutoplayBlocked(true); });
@@ -224,13 +226,16 @@ export class InterviewVoice {
     this.watchTurn();
     } catch (error) { this.fail(error); }
   }
+  setRemoteMuted(muted) { this.remoteMuted = Boolean(muted); if (this.audio) this.audio.muted = this.remoteMuted; }
   play() { return this.audio?.play()?.then(() => { this.onAutoplayBlocked(false); }); }
   fail(error) { this.close(); this.onError(error.message || '語音連線失敗'); }
   close() {
     this.closed = true; this.generation++; clearTimeout(this.recordTimer); clearTimeout(this.turnTimer);
     this.controller?.abort(); this.stopRecorder(); this.stopRemoteCapture();
     this.stream?.getTracks().forEach(t => t.stop()); this.channel?.close(); this.pc?.close();
-    if (this.audio) { this.audio.pause(); this.audio.srcObject = null; }
+    if (this.audio) { this.audio.pause(); this.audio.muted = false; this.audio.srcObject = null; }
+    this.remoteMuted = false;
+    try { this.onRemoteStream(null); } catch {}
     this.pc = this.channel = this.stream = this.audio = this.remoteStream = null; this.pending = this.recording = false;
     this.pendingSlot = null; this.purpose = null; this.turnId = null; this.aiTranscript = ''; this.aiMessageEmitted = false;
     this.responseDone = this.transcriptPending = false;

@@ -210,4 +210,8 @@ test('customCompanies, session companyId/companyName, and per-module overrides r
   const secretInside=fixture();
   secretInside.customCompanies=[{...s.customCompanies[0],apiKey:'sk-secret'}];
   assert.throws(()=>validateState(secretInside),/API 金鑰/);
+
+  const simliSecret=fixture();
+  simliSecret.simliApiKey='simli-secret-value';
+  assert.throws(()=>validateState(simliSecret),/憑證/);
 });

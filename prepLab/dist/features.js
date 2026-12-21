@@ -1,5 +1,7 @@
-import { fetchHealth, interviewRequest, researchRequest, companyGenerateRequest, setAccessToken, hasAccessToken } from './ai-client.js';
+import { fetchHealth, interviewRequest, researchRequest, companyGenerateRequest, avatarTokenRequest, setAccessToken, hasAccessToken } from './ai-client.js';
 import { InterviewVoice } from './realtime.js';
+import { AvatarBridge } from './avatar.js';
+import { createWaveformMeter } from './waveform.js';
 import { createBackup, parseBackup, MAX_BACKUP_BYTES } from './portability.js';
 import { putRecording, listRecordings, replaceRecordings, deleteSessionRecordings, clearRecordings } from './audio-store.js';
 import { collectImprovementDigest, buildFocusPrompt, computeCrossSessionStats, buildCrossSessionFocusPrompt, feedbackExecutionNote, formatAiErrorMessage, deriveVoiceStage } from './domain.js';
@@ -8,6 +10,8 @@ import { speakEnglish, canSpeak } from './speech-coach.js';
 export function createFeatures(h) {
   let health = null, busy = false, voice = null, voiceStatus = 'disconnected', audioWrites = Promise.resolve(), voiceClosing = Promise.resolve();
   let autoplayBlocked = false, liveAiDelta = null, replayAudio = null, playingAudioKey = null, connectSeq = 0;
+  let avatar = null, avatarStatus = 'idle', avatarEnabled = true, currentRemoteStream = null;
+  const aiMeter = createWaveformMeter(16);
   const aiAudioURLs = new Map();
   const E = h.esc, $ = s => document.querySelector(s);
   const labels = { disconnected:'尚未連線',connecting:'連線中',ready:'準備就緒',listening:'正在收音',processing:'處理回答中',speaking:'面試官說話中' };
@@ -148,15 +152,107 @@ export function createFeatures(h) {
     else draft.voiceLog.push(entry);
     if (draft.voiceLog.length > 20) draft.voiceLog = draft.voiceLog.slice(-20);
   }
+  const isAvatarConfigured = () => Boolean(health?.avatarConfigured);
+  const AVATAR_STATUS_LABELS = {
+    idle: '待機中 · 連接語音自動啟動',
+    connecting: '擬真視訊連線中…',
+    connected: '擬真視訊已連線',
+    fallback: '已自動切回純語音',
+  };
+  function paintAvatarStatus() {
+    const stage = $('.interviewer-stage');
+    if (stage) stage.classList.toggle('is-avatar-connected', avatarStatus === 'connected');
+    const pill = $('#avatar-status-pill');
+    if (pill) {
+      const text = (avatarStatus === 'idle' && !isAvatarConfigured()) ? '純語音面試模式' : (AVATAR_STATUS_LABELS[avatarStatus] || AVATAR_STATUS_LABELS.idle);
+      pill.textContent = text;
+      pill.classList.toggle('is-live', avatarStatus === 'connected');
+      pill.classList.toggle('is-warn', avatarStatus === 'fallback');
+    }
+    const btn = $('[data-action="toggle-avatar-stream"]');
+    if (btn) {
+      const active = avatarStatus === 'connected' || avatarStatus === 'connecting';
+      btn.classList.toggle('soft', avatarStatus === 'connected');
+      btn.innerHTML = `${h.icon('video')} ${E(active ? '關閉擬真視訊' : (isAvatarConfigured() ? '啟用擬真視訊' : '擬真視訊（未設定）'))}`;
+    }
+    const meterEl = $('#avatar-ai-meter');
+    if (meterEl) {
+      aiMeter.bind(meterEl);
+      if (currentRemoteStream && avatarStatus !== 'connected') {
+        if (!aiMeter.isActive()) aiMeter.start(currentRemoteStream, meterEl);
+      } else if (aiMeter.isActive()) {
+        aiMeter.stop();
+      }
+    } else if (aiMeter.isActive()) {
+      aiMeter.stop();
+    }
+  }
+  function ensureAvatar() {
+    if (avatar) return avatar;
+    avatar = new AvatarBridge({
+      requestToken: payload => avatarTokenRequest(payload, `avatar:${h.current()?.id || 'session'}:${Date.now()}`),
+      onStatus: status => { avatarStatus = status; paintAvatarStatus(); },
+      onError: message => h.toast(message, { tone: 'error', duration: 9000 }),
+      onMuteRemote: muted => { voice?.setRemoteMuted?.(muted); },
+    });
+    return avatar;
+  }
+  async function connectAvatarIfReady() {
+    const s = h.current(), q = h.question();
+    if (!avatarEnabled || !isAvatarConfigured() || !s || s.mode !== 'ai' || q?.kind === 'coding') return false;
+    const videoEl = $('#avatar-video'), audioEl = $('#avatar-audio');
+    if (!videoEl || !audioEl) return false;
+    const bridge = ensureAvatar();
+    if (currentRemoteStream) bridge.attachRemoteStream(currentRemoteStream);
+    return bridge.connect({ videoEl, audioEl });
+  }
+  async function disconnectAvatar() {
+    if (avatar) await avatar.close();
+    avatarStatus = 'idle';
+    aiMeter.stop();
+    paintAvatarStatus();
+  }
+  function syncAvatarBindings() {
+    if (avatar && avatar.videoEl && !avatar.videoEl.isConnected) {
+      avatar.close().catch(() => {});
+      avatarStatus = 'idle';
+    }
+    paintAvatarStatus();
+  }
+  async function toggleAvatarStream() {
+    if (avatarStatus === 'connected' || avatarStatus === 'connecting') {
+      avatarEnabled = false;
+      await disconnectAvatar();
+      h.toast('已關閉擬真視訊，改回純語音。');
+      return;
+    }
+    if (!isAvatarConfigured()) {
+      h.toast('後端尚未設定 SIMLI_API_KEY，請參考 .env.example 設定後重啟伺服器。');
+      return;
+    }
+    avatarEnabled = true;
+    if (!$('#avatar-video')) return;
+    if (voice && !voice.closed) {
+      await connectAvatarIfReady();
+    } else {
+      paintAvatarStatus();
+      h.toast('已開啟擬真視訊，連接語音後會自動啟用。');
+    }
+  }
   function disconnect() {
     stopReplay();
     autoplayBlocked = false;
     liveAiDelta = null;
+    currentRemoteStream = null;
+    aiMeter.stop();
+    if (avatar) avatar.close().catch(() => {});
+    avatarStatus = 'idle';
     const v = voice; voice = null;
     const closed = v?.close();
     voiceClosing = Promise.all([voiceClosing, closed]).then(() => {}).catch(e => h.toast(formatAiErrorMessage(e.message), { tone: 'error', duration: 10000 }));
     voiceStatus = 'disconnected';
     paintVoice();
+    paintAvatarStatus();
     return voiceClosing;
   }
   async function task(fn, opts = {}) {
@@ -589,8 +685,11 @@ export function createFeatures(h) {
           onFollowup:prompt=>{if(!valid()||d.followupShown||!prompt.trim())return;d.followupShown=true;d.followupPrompt=prompt;h.save();paintVoiceWorkspace();},
           onRecording:async(blob,slot)=>{const secs=voice?.startedAt?Math.max(0,(Date.now()-voice.startedAt)/1000):0;if(secs>0&&valid()){d.recordingDurationSec=(d.recordingDurationSec||0)+Math.round(secs);h.save();}await saveAudio(blob,{sessionId:s.id,questionId:q.id,slot});if(valid())paintVoiceWorkspace();},
           onTurnSettled:({purpose})=>{if(valid()&&purpose==='acknowledge'){d.voiceCompleted=true;h.save();paintVoiceWorkspace();}},
+          onRemoteStream:stream=>{currentRemoteStream=stream;avatar?.attachRemoteStream(stream);paintAvatarStatus();},
         });
-        await voice.connect({profile:s.profile,question:q,followupPrompt:d.followupShown?d.followupPrompt:''});
+        const voiceTask=voice.connect({profile:s.profile,question:q,followupPrompt:d.followupShown?d.followupPrompt:''});
+        connectAvatarIfReady().catch(()=>{});
+        await voiceTask;
       }
     }, busyLabel ? { button: b, busyText: busyLabel } : {});
   },true);
@@ -674,6 +773,12 @@ export function createFeatures(h) {
     isVoiceConnected:()=>Boolean(voice&&!voice.closed),
     isVoiceRecording:()=>Boolean(voice?.recording),
     isVoicePending:()=>Boolean(voice?.pending),
+    isAvatarConfigured,
+    getAvatarStatus:()=>avatarStatus,
+    isAvatarEnabled:()=>avatarEnabled,
+    toggleAvatarStream,
+    disconnectAvatar,
+    syncAvatarBindings,
     getVoiceStream:()=>voice?.stream||null,
     getVoiceStage:()=>{const s=h.current(),q=h.question(),d=h.draft();return (s&&q&&d)?buildAiStage(s,q,d):null;},
     getProviderLabel:()=>{const s=h.current();return providerLabel(s?.planMeta?.provider||resolveClientProvider(s?.profile?.aiProvider));},

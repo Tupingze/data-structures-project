@@ -761,3 +761,58 @@ test('POST /api/company-generate rejects garbage inputs before calling upstream 
   assert.equal(uncJson.meta.validity,'uncertain');
   assert.ok(uncJson.meta.validityReason.includes('公開資料有限'));
 });
+
+test('health exposes avatarConfigured without leaking SIMLI_API_KEY and /api/avatar-token mints compose token securely',async()=>{
+  const unconfigured=createApiHandler({env:{OPENAI_API_KEY:'secret-oai'}});
+  const h0=await(await unconfigured(new Request('http://127.0.0.1:4173/api/health'))).json();
+  assert.equal(h0.avatarConfigured,false);
+  assert.equal(h0.avatarProvider,null);
+  const r503=await unconfigured(new Request('http://127.0.0.1:4173/api/avatar-token',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'av-503'}),
+  }));
+  assert.equal(r503.status,503);
+  assert.equal((await r503.json()).error.code,'AI_NOT_CONFIGURED');
+
+  let seen;
+  const configured=createApiHandler({
+    env:{SIMLI_API_KEY:'secret-simli-key',SIMLI_FACE_ID:'face-abc-123',APP_ACCESS_TOKEN:'site-code'},
+    fetchImpl:async(url,options)=>{
+      seen={url,headers:options.headers,body:JSON.parse(options.body)};
+      return new Response(JSON.stringify({session_token:'simli-sess-tok-999'}),{status:200});
+    },
+  });
+  const h1Raw=await(await configured(new Request('http://127.0.0.1:4173/api/health'))).text();
+  assert.ok(!h1Raw.includes('secret-simli-key'));
+  const h1=JSON.parse(h1Raw);
+  assert.equal(h1.avatarConfigured,true);
+  assert.equal(h1.avatarProvider,'simli');
+
+  const r401=await configured(new Request('http://127.0.0.1:4173/api/avatar-token',{
+    method:'POST',
+    headers:{'content-type':'application/json'},
+    body:JSON.stringify({requestId:'av-401'}),
+  }));
+  assert.equal(r401.status,401);
+
+  const r403=await configured(new Request('http://127.0.0.1:4173/api/avatar-token',{
+    method:'POST',
+    headers:{'content-type':'application/json',authorization:'Bearer site-code',origin:'https://evil.example'},
+    body:JSON.stringify({requestId:'av-403'}),
+  }));
+  assert.equal(r403.status,403);
+
+  const r200=await configured(new Request('http://127.0.0.1:4173/api/avatar-token',{
+    method:'POST',
+    headers:{'content-type':'application/json',authorization:'Bearer site-code',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'av-200'}),
+  }));
+  assert.equal(r200.status,200);
+  const raw200=await r200.text();
+  assert.ok(!raw200.includes('secret-simli-key'));
+  assert.deepEqual(JSON.parse(raw200),{sessionToken:'simli-sess-tok-999',faceId:'face-abc-123',provider:'simli'});
+  assert.equal(seen.url,'https://api.simli.ai/compose/token');
+  assert.equal(seen.headers['x-simli-api-key'],'secret-simli-key');
+  assert.deepEqual(seen.body,{faceId:'face-abc-123',handleSilence:true,maxSessionLength:600,maxIdleTime:180});
+});

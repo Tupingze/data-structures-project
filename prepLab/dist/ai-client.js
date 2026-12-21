@@ -53,3 +53,7 @@ export async function companyGenerateRequest(payload, identity) {
   const requestId = await requestIdFor({ identity, kind: 'company-generate', payload });
   return apiRequest('/api/company-generate', { ...payload, requestId }, { timeout: 115000 });
 }
+export async function avatarTokenRequest(payload = {}, identity = 'avatar') {
+  const requestId = await requestIdFor({ identity, kind: 'avatar-token', payload });
+  return apiRequest('/api/avatar-token', { ...payload, requestId }, { timeout: 25000 });
+}
