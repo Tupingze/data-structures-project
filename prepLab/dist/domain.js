@@ -564,6 +564,8 @@ export function computeDaysUntil(targetDateStr, now = new Date()) {
 export function computePrepJourney(state = {}, company = {}, now = new Date()) {
   const allHistory = Array.isArray(state?.history) ? state.history : [];
   const companyId = company?.id || state?.selectedCompany || 'mediatek';
+  // Isolate session progress to the active company (legacy sessions without companyId belong to 'mediatek').
+  const companyHistory = allHistory.filter((s) => (s?.companyId || 'mediatek') === companyId);
   const bucket = state?.companyData?.[companyId] || {};
   const cycleStartRaw = typeof bucket.prepCycleStartedAt === 'string' && Number.isFinite(Date.parse(bucket.prepCycleStartedAt))
     ? bucket.prepCycleStartedAt
@@ -571,12 +573,14 @@ export function computePrepJourney(state = {}, company = {}, now = new Date()) {
   const cycleStartMs = cycleStartRaw ? Date.parse(cycleStartRaw) : 0;
   // Stage 2-4 count sessions completed in the current prep cycle without deleting historical records.
   const history = cycleStartMs
-    ? allHistory.filter((s) => {
+    ? companyHistory.filter((s) => {
         const ts = Date.parse(s?.finishedAt || '');
         return Number.isFinite(ts) && ts >= cycleStartMs;
       })
-    : allHistory;
-  const checklist = Array.isArray(company?.checklist) ? company.checklist : [];
+    : companyHistory;
+  const checklist = (Array.isArray(bucket.customChecklist) && bucket.customChecklist.length)
+    ? bucket.customChecklist
+    : (Array.isArray(company?.checklist) ? company.checklist : []);
   const checkedMap = (bucket.checklist && Object.keys(bucket.checklist).length)
     ? bucket.checklist
     : (state?.guideChecklist?.[companyId] || {});
@@ -589,11 +593,11 @@ export function computePrepJourney(state = {}, company = {}, now = new Date()) {
   const targetDateStr = bucket.interviewTargetDate || state?.interviewTargetDate || '';
   const daysLeft = computeDaysUntil(targetDateStr, now);
   const stats = computeCrossSessionStats(history);
-  const allStats = computeCrossSessionStats(allHistory);
+  const allStats = computeCrossSessionStats(companyHistory);
 
   const hasPassedCoding = stats.codingCasesPassed > 0;
   const hasEnglishSession = history.some((s) => ['bilingual', 'en'].includes(s?.profile?.interviewLanguage));
-  const latestSession = history[0] || allHistory[0] || null;
+  const latestSession = history[0] || companyHistory[0] || null;
   const latestPendingFeedback = latestSession
     ? (latestSession.answers || []).filter((a) => !a?.aiFeedback).length
     : 0;
@@ -948,6 +952,7 @@ export function buildLiveInterviewPrompt({ profile = {}, questions = [] } = {}) 
       : '請全程使用繁體中文口語自然與我對話，像真人通話一樣有節奏。';
 
   const profileLines = [
+    profile?.companyName ? `- 目標公司：${asText(profile.companyName).trim()}` : '',
     name ? `- 應試者稱呼：${name}` : '',
     `- 目標職務：${role}`,
     `- 難度偏好：${difficulty}`,

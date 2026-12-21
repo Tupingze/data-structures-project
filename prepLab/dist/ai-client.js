@@ -49,3 +49,7 @@ export async function researchRequest(payload, identity) {
   const requestId = await requestIdFor({ identity, kind: 'research', payload });
   return apiRequest('/api/research', { ...payload, requestId });
 }
+export async function companyGenerateRequest(payload, identity) {
+  const requestId = await requestIdFor({ identity, kind: 'company-generate', payload });
+  return apiRequest('/api/company-generate', { ...payload, requestId }, { timeout: 115000 });
+}

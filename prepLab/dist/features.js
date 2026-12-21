@@ -1,4 +1,4 @@
-import { fetchHealth, interviewRequest, researchRequest, setAccessToken, hasAccessToken } from './ai-client.js';
+import { fetchHealth, interviewRequest, researchRequest, companyGenerateRequest, setAccessToken, hasAccessToken } from './ai-client.js';
 import { InterviewVoice } from './realtime.js';
 import { createBackup, parseBackup, MAX_BACKUP_BYTES } from './portability.js';
 import { putRecording, listRecordings, replaceRecordings, deleteSessionRecordings, clearRecordings } from './audio-store.js';
@@ -642,9 +642,30 @@ export function createFeatures(h) {
       $('#room-draft-input')?.focus();
     }, button ? { button, busyText: '面試官思考追問中' } : {});
   }
+  async function generateCompany({ companyName, role, notes = '', questionCount = 5, provider, model, button } = {}) {
+    let result = null;
+    await task(async () => {
+      const s = h.getState();
+      const chosenProvider = provider || reportProvider({ profile: s.profile });
+      const chosenModel = model || reportModel({ profile: s.profile }, chosenProvider);
+      const r = await companyGenerateRequest({
+        provider: chosenProvider,
+        model: chosenModel,
+        companyName,
+        role,
+        notes,
+        questionCount,
+      }, `company-gen:${companyName}:${role}:${Date.now()}`);
+      notifyFallback(r.meta);
+      result = r;
+    }, { button, busyText: 'AI 正在連網查證並組裝公司工作區' });
+    return result;
+  }
   async function ready(){await refresh();try{await loadAudio();}catch(e){h.toast(e.message);}h.render();}
   return {
-    afterRender,start,task,ready,disconnect,runGuideResearch,requestAutoFollowup,
+    afterRender,start,task,ready,disconnect,runGuideResearch,generateCompany,requestAutoFollowup,
+    getHealth:()=>health,
+    getDefaultProvider:()=>reportProvider({profile:h.getState().profile}),
     paintVoiceTimer,paintStream,paintStreamFeed,saveAudio,loadAudio,
     deleteSessionRecordings,clearRecordings,waitAudio:()=>audioWrites,
     isBusy:()=>busy||!!voice?.busy,

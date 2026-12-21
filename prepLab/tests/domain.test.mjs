@@ -9,9 +9,11 @@ import {
   sanitizePinnedIds, movePinnedId, computeDaysUntil, computePrepJourney,
 } from '../dist/domain.js';
 import {
-  COMPANIES, getCompanyById, getSelectedCompanyOrNull, getAvailableCompanies, ensureCompanyBucket, migrateCompanyState,
-  getCompanyLabel, questionMatchesCompany,
+  COMPANIES, getAllCompanies, getCompanyById, getSelectedCompanyOrNull, getAvailableCompanies, getEffectiveCompany,
+  ensureCompanyBucket, migrateCompanyState, getCompanyLabel, questionMatchesCompany,
   computeChecklistProgress, buildSafeResearchHref, extractResearchHost, formatCleanDisplayUrl,
+  createBlankCompany, normalizeCustomCompany, buildCompanyPackPrompt, parseCompanyPackResponse,
+  buildModulePrompt, parseModuleResponse,
 } from '../dist/company-guide.js';
 import {
   TECH_GLOSSARY, SHADOWING_SENTENCES, analyzeSpeechMetrics, highlightFillersHtml,
@@ -598,4 +600,99 @@ test('prep journey supports prepCycleStartedAt reset without dropping history we
   assert.equal(reset.stages[3].status, 'pending');
   // Weaknesses from full history remain available for targeted retry.
   assert.equal(reset.stages[3].ctaAction, 'practice-top-weaknesses');
+});
+
+test('custom company registry, blank factory, and external LLM pack/module parsers work cleanly', () => {
+  const tsmc = createBlankCompany({ name: 'TSMC 台積電', role: 'IT 軟體工程師', preferredId: 'tsmc', existingIds: ['mediatek', 'tsmc'] });
+  assert.equal(tsmc.id, 'tsmc');
+  assert.equal(tsmc.available, true);
+  assert.equal(tsmc.isCustom, true);
+  assert.ok(tsmc.quickSearchLinks.every((l) => l.url.startsWith('https://')));
+
+  const all = getAllCompanies([tsmc]);
+  assert.equal(all.filter((c) => c.id === 'tsmc').length, 1);
+  assert.equal(getSelectedCompanyOrNull('tsmc', [tsmc])?.available, true);
+  assert.equal(getCompanyLabel('tsmc', [tsmc]), 'TSMC 台積電 專屬'.replace('TSMC 台積電', tsmc.shortName));
+  assert.ok(getAvailableCompanies([tsmc]).some((c) => c.id === 'tsmc'));
+
+  // Reject unsafe URLs inside normalizeCustomCompany sources.
+  const sanitized = normalizeCustomCompany({
+    name: 'Acme Labs',
+    sources: [{ title: 'Safe', url: 'https://example.com/a' }, { title: 'XSS', url: 'javascript:alert(1)' }],
+  }, { existingIds: ['mediatek'], origin: 'external-llm' });
+  assert.equal(sanitized.sources.length, 1);
+  assert.equal(sanitized.sources[0].url, 'https://example.com/a');
+
+  // External LLM full-pack prompt + tolerant fenced JSON parser (strips 'coding' kind safely).
+  const packPrompt = buildCompanyPackPrompt({ companyName: 'Google', role: 'SWE', notes: 'Systems', questionCount: 4 });
+  assert.ok(packPrompt.includes('Google') && packPrompt.includes('禁止 "coding"'));
+  const rawPack = `好的！以下為結果：\n\`\`\`json\n${JSON.stringify({
+    company: { name: 'Google', shortName: 'Google', mark: 'G', tagline: 'Cloud & Systems', defaultRole: 'SWE', stages: [{ title: 'Phone Screen', duration: '45m', summary: 'DS&A', bullets: ['BFS/DFS'], tip: 'Think aloud', ctaAction: 'guide-start-coding' }], checklist: [{ group: 'Prep', label: 'Review graphs' }], sources: [] },
+    questions: [{ id: 'g1', kind: 'coding', title: 'LRU 設計', category: '系統', level: '進階', prompt: '設計 LRU cache', followup: '鎖粒度？', hint: 'hash + DLL', checks: [{ label: 'DLL', keywords: ['雙向鏈結'] }] }],
+  })}\n\`\`\`\n希望有幫助！`;
+  const parsedPack = parseCompanyPackResponse(rawPack, { existingIds: ['mediatek'], existingQuestionIds: [] });
+  assert.equal(parsedPack.company.id, 'google');
+  assert.equal(parsedPack.questions.length, 1);
+  assert.equal(parsedPack.questions[0].kind, 'discussion');
+  assert.equal(parsedPack.questions[0].companyId, 'google');
+
+  // Per-module prompts + parsers (process, checklist markdown fallback, research, english, questions).
+  assert.ok(buildModulePrompt('process', tsmc).includes('stages'));
+  assert.ok(buildModulePrompt('checklist', tsmc).includes('checklist'));
+  assert.ok(buildModulePrompt('english', tsmc).includes('english'.slice(0, 0) + '英文'));
+  assert.ok(buildModulePrompt('questions', tsmc).includes('questions'));
+  assert.ok(buildModulePrompt('research', tsmc).includes('Markdown'));
+
+  const modProcess = parseModuleResponse('process', JSON.stringify({ stages: [{ title: '初試', duration: '1h', summary: '基礎', bullets: ['Java'], tip: '準備專題', ctaAction: 'guide-start-interview' }] }), tsmc);
+  assert.equal(modProcess.stages[0].title, '初試');
+  const modChecklist = parseModuleResponse('checklist', '- 複習 SQL\n- 測試網路與麥克風', tsmc);
+  assert.equal(modChecklist.checklist.length, 2);
+  const modResearch = parseModuleResponse('research', '## 1. 流程\n參考 [TSMC](https://careers.tsmc.com)', tsmc);
+  assert.equal(modResearch.researchRecord.meta.external, true);
+  assert.equal(modResearch.researchRecord.data.sources[0].url, 'https://careers.tsmc.com/');
+  const modEnglish = parseModuleResponse('english', JSON.stringify({ level: '中等', summary: '需讀英文文件', researchMarkdown: '## 英文\n- 簡短自介', sources: [] }), tsmc);
+  assert.equal(modEnglish.expectationPatch.level, '中等');
+  assert.equal(modEnglish.researchRecord.meta.external, true);
+  const modQuestions = parseModuleResponse('questions', JSON.stringify({ questions: [{ id: 'x1', kind: 'code-review', title: 'SQL 索引', category: 'DB', level: '基礎', prompt: '說明 B-Tree 索引', code: 'SELECT * FROM t;', followup: '何時失效？', hint: '看最左前綴', checks: [] }] }), tsmc, ['x1']);
+  assert.equal(modQuestions.questions[0].id, 'x1-2');
+  assert.equal(modQuestions.questions[0].companyId, 'tsmc');
+
+  // Effective overlay preserves built-in company immutability.
+  const overlaid = getEffectiveCompany(tsmc, { customStages: modProcess.stages, customChecklist: modChecklist.checklist, customEnglishExpectation: modEnglish.expectationPatch });
+  assert.equal(overlaid.stages[0].title, '初試');
+  assert.equal(overlaid.checklist.length, 2);
+  assert.equal(overlaid.englishExpectation.level, '中等');
+  assert.equal(tsmc.checklist.length, 6);
+});
+
+test('computePrepJourney isolates sessions per companyId and Live prompt includes companyName', () => {
+  const mtk = getCompanyById('mediatek');
+  const google = createBlankCompany({ name: 'Google', role: 'SWE', existingIds: ['mediatek'] });
+  const mtkSession = {
+    id: 'm1',
+    finishedAt: '2026-12-20T09:00:00.000Z',
+    questions: [{ id: 'q1' }],
+    answers: [{ questionId: 'q1', executionHistory: [{ results: [{ passed: true }] }], aiFeedback: { data: { improvements: [{ point: 'ISR', suggestion: '短' }] } } }],
+    profile: { interviewLanguage: 'bilingual' },
+  };
+  const googleJourney = computePrepJourney({
+    selectedCompany: google.id,
+    customCompanies: [google],
+    questions: [{ id: 'q1' }],
+    history: [mtkSession],
+  }, google, new Date('2026-12-20T10:00:00.000Z'));
+  assert.equal(googleJourney.cycleSessionCount, 0);
+  assert.equal(googleJourney.stages[1].status, 'pending');
+  assert.equal(googleJourney.stages[2].status, 'pending');
+
+  const mtkJourney = computePrepJourney({
+    selectedCompany: mtk.id,
+    questions: [{ id: 'q1' }],
+    history: [mtkSession],
+  }, mtk, new Date('2026-12-20T10:00:00.000Z'));
+  assert.equal(mtkJourney.cycleSessionCount, 1);
+  assert.equal(mtkJourney.stages[1].status, 'done');
+
+  const livePrompt = buildLiveInterviewPrompt({ profile: { companyName: 'Google Taiwan', role: 'Backend SWE' }, questions: [] });
+  assert.ok(livePrompt.includes('目標公司：Google Taiwan'));
 });

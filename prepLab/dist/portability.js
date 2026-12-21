@@ -44,6 +44,8 @@ function profile(value) {
     if (value[key] !== undefined) text(value[key], `面試背景 ${key}`, key === 'resume' || key === 'jd' ? 30000 : 300);
   }
   if (value.focus !== undefined) text(value.focus, '面試背景 focus', 2000);
+  if (value.companyId !== undefined) identifier(value.companyId, '目標公司代碼');
+  if (value.companyName !== undefined) text(value.companyName, '目標公司名稱', 120);
   if (value.mode !== undefined && !['demo', 'ai', 'live'].includes(value.mode)) fail('練習模式格式不正確。');
   if (value.aiProvider !== undefined && !['auto', 'openai', 'gemini'].includes(value.aiProvider)) fail('AI 供應商格式不正確。');
   if (value.interviewLanguage !== undefined && !['zh', 'bilingual', 'en'].includes(value.interviewLanguage)) fail('面試語言格式不正確。');
@@ -160,9 +162,52 @@ function answer(value) {
   if (value.aiFeedback != null) aiResult(value.aiFeedback, false);
   if (value.aiComparison != null) aiResult(value.aiComparison, true);
 }
+function validateHttpUrl(value, field) {
+  text(value, field, 2048, true);
+  let parsed;
+  try { parsed = new URL(value); } catch { fail(`${field}網址格式不正確。`); }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') fail(`${field}僅支援 http 或 https 網址。`);
+}
+function customCompany(value) {
+  if (!isObject(value)) fail('自訂公司資料格式不正確。');
+  identifier(value.id, '自訂公司代碼');
+  if (value.id === 'mediatek') fail('不可覆寫內建公司代碼 mediatek。');
+  text(value.name, '公司名稱', 120, true);
+  text(value.shortName, '公司簡稱', 40, true);
+  text(value.mark, '公司代號', 4, true);
+  if (value.tagline !== undefined) text(value.tagline, '公司簡介', 200);
+  if (value.subtitle !== undefined) text(value.subtitle, '公司副標', 200);
+  if (value.defaultRole !== undefined) text(value.defaultRole, '預設職務', 200);
+  if (value.defaultJd !== undefined) text(value.defaultJd, '預設職缺說明', 12000);
+  if (value.defaultSearchQuery !== undefined) text(value.defaultSearchQuery, '預設搜尋詞', 200);
+  if (value.origin !== undefined && !['ai', 'external-llm', 'manual'].includes(value.origin)) fail('公司建立來源格式不正確。');
+  if (value.createdAt !== undefined) date(value.createdAt, '公司建立');
+  if (value.stages !== undefined) {
+    if (!Array.isArray(value.stages) || value.stages.length > 6) fail('公司準備流程格式不正確。');
+  }
+  if (value.checklist !== undefined) {
+    if (!Array.isArray(value.checklist) || value.checklist.length > 20) fail('公司行前清單格式不正確。');
+  }
+  if (value.sources !== undefined) {
+    if (!Array.isArray(value.sources) || value.sources.length > 20) fail('公司來源連結數量過多。');
+    for (const src of value.sources) {
+      if (!isObject(src)) fail('公司來源格式不正確。');
+      validateHttpUrl(src.url, '公司來源');
+    }
+  }
+  if (value.quickSearchLinks !== undefined) {
+    if (!Array.isArray(value.quickSearchLinks) || value.quickSearchLinks.length > 10) fail('快速搜尋連結數量過多。');
+    for (const link of value.quickSearchLinks) {
+      if (!isObject(link)) fail('快速搜尋連結格式不正確。');
+      validateHttpUrl(link.url, '快速搜尋連結');
+    }
+  }
+}
 function session(value, active) {
   if (!isObject(value)) fail('面試紀錄格式不正確。');
   identifier(value.id, '面試編號');
+  if (value.companyId !== undefined) identifier(value.companyId, '面試公司代碼');
+  if (value.companyName !== undefined) text(value.companyName, '面試公司名稱', 120);
   profile(value.profile);
   date(value.startedAt, '面試開始');
   if (value.finishedAt !== undefined) date(value.finishedAt, '面試完成');
@@ -215,6 +260,15 @@ export function validateState(state) {
   if (state.selectedCompany !== undefined && state.selectedCompany !== null) {
     identifier(state.selectedCompany, '目標公司');
   }
+  if (state.customCompanies !== undefined) {
+    if (!Array.isArray(state.customCompanies) || state.customCompanies.length > 12) fail('自訂公司最多 12 家。');
+    const customIds = new Set();
+    for (const item of state.customCompanies) {
+      customCompany(item);
+      if (customIds.has(item.id)) fail('自訂公司代碼重複。');
+      customIds.add(item.id);
+    }
+  }
   if (state.companyData !== undefined) {
     if (!isObject(state.companyData)) fail('公司模組資料格式不正確。');
     for (const [cid, bucket] of Object.entries(state.companyData)) {
@@ -229,6 +283,15 @@ export function validateState(state) {
       }
       if (bucket.prepCycleStartedAt !== undefined && bucket.prepCycleStartedAt !== null) {
         date(bucket.prepCycleStartedAt, '新一輪開始');
+      }
+      if (bucket.customStages !== undefined && bucket.customStages !== null) {
+        if (!Array.isArray(bucket.customStages) || bucket.customStages.length > 6) fail('自訂準備流程格式不正確。');
+      }
+      if (bucket.customChecklist !== undefined && bucket.customChecklist !== null) {
+        if (!Array.isArray(bucket.customChecklist) || bucket.customChecklist.length > 20) fail('自訂行前清單格式不正確。');
+      }
+      if (bucket.customEnglishExpectation !== undefined && bucket.customEnglishExpectation !== null && !isObject(bucket.customEnglishExpectation)) {
+        fail('自訂英文要求格式不正確。');
       }
     }
   }

@@ -9,9 +9,9 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - `docs/DEMO.md`（無金鑰／真金鑰 Demo 步驟與驗收清單）
 
 ## 1. Living Status（即時進度看板）
-- **最後更新**：`2026-12-20`
+- **最後更新**：`2026-12-21`
 - **環境與測試基線**：
-  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `88/88` 通過（含 `migrateCompanyState`/`ensureCompanyBucket`/`getSelectedCompanyOrNull` 公司狀態隔離與遷移、`prepCycleStartedAt` 階段輪次重設、`companyData` 備份相容驗證、`computePrepJourney` 動態準備引導、`sanitizePinnedIds`/`movePinnedId`/`computeDaysUntil` 自選待練清單與日期倒數、`companyId` 公司分池與 `questionMatchesCompany`、`POST /api/research` 雙供應商搜尋引註與 URL 安全過濾、`company-guide.js` 導覽資料／進度與 URL 清理、`speech-coach.js` 語速 WPM／贅詞高亮／IPA 詞庫、`coding-ring-buffer` 與 `coding-max-consecutive-ones` 三語言韌體題、`computeLineDiff` 回放差異、`computeCrossSessionStats` 跨場次統計、`languagePolish` 原文引文驗證、`interviewLanguage` 雙語與 Realtime 轉寫語言路由、`live` 外部語音指令包與紀錄包解析、5 階段語音狀態機、備份相容等）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收，且已完成 Gemini 與 OpenAI 真實文字端對端實測。
+  - Node.js `v24.15.0`（需求 `>=22`）。目前離線測試基線 `npm test` 為 `93/93` 通過（含 `POST /api/company-generate` 雙供應商兩段式查證生成、`profile.companyName` 動態指令注入、`customCompanies` 自訂公司註冊表與外部 LLM 整包／逐模組提示詞解析、`getEffectiveCompany` 覆寫、`computePrepJourney` 公司場次隔離、`customCompanies` 備份相容與安全性驗證、`migrateCompanyState`/`ensureCompanyBucket`/`getSelectedCompanyOrNull` 公司狀態隔離與遷移、`prepCycleStartedAt` 階段輪次重設、`companyData` 備份相容驗證、`sanitizePinnedIds`/`movePinnedId`/`computeDaysUntil` 自選待練清單與日期倒數、`companyId` 公司分池與 `questionMatchesCompany`、`POST /api/research` 雙供應商搜尋引註與 URL 安全過濾、`speech-coach.js` 語速 WPM／贅詞高亮／IPA 詞庫、`coding-ring-buffer` 與 `coding-max-consecutive-ones` 三語言韌體題、`computeLineDiff` 回放差異、`computeCrossSessionStats` 跨場次統計、`languagePolish` 原文引文驗證、`interviewLanguage` 雙語與 Realtime 轉寫語言路由、`live` 外部語音指令包與紀錄包解析、5 階段語音狀態機、備份相容等）；Python、C、C++ 程式題已完成示範模式瀏覽器手動驗收，且已完成 Gemini 與 OpenAI 真實文字端對端實測。
   - 備註：Windows Git checkout 換行符轉換會使舊版 `HANDOFF-MANIFEST.json` 的 `verify:handoff` 報雜湊不符（如 `dist/ai-client.js`），此屬預期；交付打包前重新執行 `npm run handoff` 即可。
 - **接手後四步驟進度（未經同意不可跳步）**：
   - [x] **1｜設定服務**：本機 `.env` 已設定 `OPENAI_API_KEY` 與 `GEMINI_API_KEY`，`/api/health` 驗證兩者皆 `configured: true`（請確認 `.env` 中 `GEMINI_TEXT_MODEL` 為 `gemini-3.5-flash-lite`）。
@@ -50,6 +50,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
     - **Phase 3（差異化護城河）**：`dist/coding.js` 新增 2 題 MediaTek 韌體向三語言可執行程式挑戰（`coding-ring-buffer`、`coding-max-consecutive-ones`，程式題共 5 題）與 `computeLineDiff`；回顧頁 `#report` 新增 **Edit Replay 時間軸播放器**（滑桿＋播放／暫停＋執行節點標記＋行差異高亮）、**引文核對定位**（點擊 `✓ 已核對原文 · 定位` 反白原文＋AI 稽核條）；歷史頁 `#history` 新增 **跨場次弱點追蹤與測資通過率**（`computeCrossSessionStats`）。
     - **UI 去 AI 感大改與自我審查修正**：移除全站無意義英文大標（`YOUR NEXT CHAPTER` 等）、側欄勵志金句框與說教式副標；改成扁平高對比工程工作台風格（移除傾斜假終端窗）；依瀏覽器自審修正 `<main>` 黑框 focus outline、IPA 網格改 4×4 對齊底部按鈕、`#questions` 啟用篩選鈕改統一森林綠、hero 副標斷行與空狀態間距。離線測試提升至 **`83/83`** 通過。
 - **近期變更紀錄**：
+  - `2026-12-21`：完成**可擴充自訂公司模組（AI 查證生成 + 免金鑰外部 LLM 提示詞 + 全站去聯發科硬編碼）**：(1) 新增 `POST /api/company-generate`（複用後端 `.env` 的 OpenAI／Gemini，兩段式「真連網搜尋 → 嚴格 JSON 組裝」生成 4 步流程、行前清單、英文要求與問答／程式閱讀專屬題，`sources` 僅取搜尋中繼資料網址且禁生易壞的三語言 `coding` 題）；(2) 新增免金鑰備案：整包公司生成指令＋JSON 預覽匯入、手動建立空白公司，以及 5 個獨立模組（`process`／`research`／`checklist`／`english`／`questions`）各自的 `外部 LLM 輔助` 指令與解析套用（`外部 LLM 整理` 誠實標記不混充站內驗證）；(3) 全面清理全站 8 處寫死耦合：`getAllCompanies`/`getEffectiveCompany` 動態註冊表、後端 AI 文字與 Realtime 指令動態帶入 `profile.companyName`、`Live` 指令包帶入公司名、`computePrepJourney`／`#dashboard` KPI／`#history` 依公司隔離、題庫「恢復範例」保留自訂公司題目、頁尾與搜尋框去硬編碼、`customCompanies`（上限 12 家）與 `session.companyId`/`companyName` 完整備份驗證；(4) 瀏覽器實機完整驗證（含匯入、跨頁隔離、外部研究標記、刪除清理、彈窗底部按鈕固定，**0 console errors**），`npm test` 提升至 `93/93`。
   - `2026-12-20`：完成**公司模組化與統一入口重構**：側欄品牌下方新增單一公司切換按鈕並支援未選公司狀態（`selectedCompany: null` 時隱藏公司專屬項目、未選狀態訪問 `#company/*`/`#setup`/`#english`/`#questions` 自動導向 `#companies`）；新增可搜尋的 `#companies` 公司 Portfolio 頁並移除 `#company/*`、`#english`、`#questions` 重複公司切換條；將 `#guide` 拆分為 4 個獨立模組子分頁（`#company/process` 流程須知、`#company/research` 面經搜尋、`#company/checklist` 行前清單、`#company/sources` 公開來源，舊 `#guide` 自動轉址）；建立 `state.companyData[companyId]` 每家公司獨立資料與相容遷移（`migrateCompanyState`／`ensureCompanyBucket`）；總覽頁 `#dashboard` 新增「重設階段進度」彈窗與 `prepCycleStartedAt` 輪次歸零（完整保留歷史紀錄與跨場次弱點統計）。修復 `window.history.replaceState` 遮蔽錯誤並完成瀏覽器雙狀態與視覺複驗（0 console errors），`npm test` 提升至 `88/88`。
   - `2026-12-20`：新增「**動態準備引導（`#dashboard`）**」與「**自選指定題目待練清單（`#questions` ↔ `#setup`）**」：總覽頁依真實本機進度計算 4 階段狀態與目前唯一推薦動作（`computePrepJourney`）並支援選填目標面試日倒數（`state.interviewTargetDate`）；題庫每列新增 `＋ 待練`／`✓ 已選待練`（最多 5 題，存 `state.pinnedQuestionIds` 與備份相容），`#setup` 新增 `自動抽題 | 自選指定題目` 切換、即時搜尋加入、`↑`／`↓` 調整 Q1–Q5 順序與直接依序開練；同步修正 `#setup` 右側摘要欄 `data-detail` 對應與 `#dashboard` 兩欄對齊。瀏覽器完整驗證通過（0 console errors），`npm test` 提升至 `85/85`。
   - `2026-12-20`：依 Stitch 設計稿完成非程式練習室 `#room` V2 改版：新增 `語音對談 | 文字回答` 切換滑桿、真實麥克風聲紋模組（`dist/waveform.js` Web Audio API `AnalyserNode`）、草稿送出流（打字不鏡像到氣泡，送出自動追問、移除冗餘 `查看追問` 鈕）、3 階段單一主按鈕與切換防衝突保護（收音中確認對話框、轉寫中鎖定滑桿、未送出文字草稿保留提示）；同時將側欄 `英文練習` 移至 `開始面試` 下方，並為 `#questions` 題庫與抽題加入目標公司分池（`聯發科 專屬`／`通用題庫`、`適用範圍` 篩選與編輯選單）。瀏覽器完整流程實測通過（零 console 錯誤），`npm test` 提升至 `84/84`。
@@ -86,7 +87,7 @@ MediaTek 軟體／韌體面試情境課程專案（版本 `2.0.0`），目前示
 - **機密保護**：絕不將 `.env`、真實 `OPENAI_API_KEY`（`sk-...`）或個人敏感資料寫入程式碼、文件、commit 或交接壓縮包。
 
 ## 4. 驗證與交付規則（Definition of Done）
-- **測試基線**：目前離線測試 `npm test` 為 `88/88` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
+- **測試基線**：目前離線測試 `npm test` 為 `93/93` 通過。Python、C、C++ 瀏覽器範例測資驗收結果見 Living Status；Python 的語法錯誤與逾時紀錄也可在回顧中查看。執行時機遵循當次工作指示與使用者要求。
 - **人工／瀏覽器驗證**：執行 `npm start` 開啟 `http://127.0.0.1:4173`（Windows 亦可雙擊 `start-windows.cmd`）。
 - **交付下一位前**：執行 `npm run handoff` 產生新版 ZIP 與 `HANDOFF-MANIFEST.json`，並對新產出的 `releases/` 內容執行 `npm run verify:handoff` 確認雜湊一致。
 

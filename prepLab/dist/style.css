@@ -566,3 +566,24 @@ body:not(.no-company-selected) [data-unselected-only]{display:none!important}
   .unselected-onboarding-actions{width:100%}
   .unselected-onboarding-actions .btn{width:100%}
 }
+
+/* Custom Company Generator Modal, Preview, Delete Action & History Scope Filter */
+.company-card-top-right{display:flex;align-items:center;gap:4px;margin-left:auto;flex-shrink:0}
+.company-card-top-right .tag{margin-left:0}
+.company-delete-btn{color:var(--muted);padding:4px}
+.company-delete-btn:hover{color:#a83c35;background:#fdf2f1}
+
+.modal-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:4px;margin-bottom:16px;border:1px solid var(--border);border-radius:9px;background:#eef2ef}
+.modal-tab{border:0;background:transparent;color:#4f5a55;font-size:12px;font-weight:600;padding:8px 10px;border-radius:6px;white-space:nowrap;transition:background .12s ease-out,color .12s ease-out}
+.modal-tab:hover{color:var(--ink)}
+.modal-tab.is-active{background:#fff;color:var(--green);box-shadow:0 1px 4px rgba(23,33,29,.08)}
+
+.company-preview-summary{padding:14px 16px;border:1px solid #c6dfd1;border-radius:10px;background:#f4faf6}
+.company-preview-questions{display:grid;gap:8px;max-height:260px;overflow:auto;padding-right:2px}
+.company-preview-questions .tag{margin-left:4px;font-size:10px}
+
+.history-scope-bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+
+@media(max-width:640px){
+  .modal-tabs{grid-template-columns:1fr}
+}

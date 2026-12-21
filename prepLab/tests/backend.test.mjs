@@ -552,3 +552,144 @@ test('realtime token honors interviewLanguage for transcription language',async(
   assert.equal(captured[1].session.audio.input.transcription.language,'zh');
   assert.equal(captured[2].session.audio.input.transcription.language,undefined);
 });
+
+test('dynamic profile.companyName is injected into interview and realtime instructions',async()=>{
+  let sentInterview;
+  const oai=handler({},async(_url,options)=>{
+    sentInterview=JSON.parse(options.body);
+    return responseData({followup:'請補充設計取捨。'});
+  });
+  const r1=await oai(request({...body,requestId:'co-inst-1',profile:{...profile,companyName:'TSMC 台積電'}}));
+  assert.equal(r1.status,200);
+  assert.ok(sentInterview.instructions.includes('TSMC 台積電'));
+  assert.ok(!sentInterview.instructions.includes('情境是聯發科'));
+
+  let sentLegacy;
+  const oaiLegacy=handler({},async(_url,options)=>{
+    sentLegacy=JSON.parse(options.body);
+    return responseData({followup:'ok'});
+  });
+  const rLegacy=await oaiLegacy(request({...body,requestId:'co-inst-legacy'}));
+  assert.equal(rLegacy.status,200);
+  assert.ok(sentLegacy.instructions.includes('聯發科'));
+
+  let sentRt;
+  const oaiRt=handler({},async(_url,options)=>{
+    sentRt=JSON.parse(options.body);
+    return new Response(JSON.stringify({value:'ek_co',expires_at:Math.floor(Date.now()/1000)+120}));
+  });
+  const rRt=await oaiRt(new Request('http://127.0.0.1:4173/api/realtime-token',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'rt-co',profile:{...profile,companyName:'Google Taiwan'},question}),
+  }));
+  assert.equal(rRt.status,200);
+  assert.ok(sentRt.session.instructions.includes('Google Taiwan'));
+});
+
+test('POST /api/company-generate runs two-stage search + structured JSON on OpenAI and Gemini with metadata-only URLs',async()=>{
+  const validPack={
+    company:{
+      name:'TSMC 台積電',
+      shortName:'台積電',
+      mark:'T',
+      tagline:'半導體製造與智慧 IT 系統',
+      defaultRole:'IT 軟體工程師',
+      defaultJd:'Java / Spring / 分散式系統與資料庫效能。',
+      defaultSearchQuery:'台積電 IT 軟體 面試心得',
+      englishExpectation:{level:'依部門差異大',summary:'需讀寫英文技術文件。',searchQuery:'台積電 IT 英文面試',searchPresets:[{label:'英文要求',query:'台積電 英文'}]},
+      searchPresets:[{label:'流程',query:'台積電 IT 流程'}],
+      stages:[{title:'認識職缺',duration:'1 天',summary:'確認部門需求',bullets:['整理專案'],tip:'誠實描述分工',ctaAction:'guide-apply-role'}],
+      checklist:[{group:'資料準備',label:'核對履歷專案'}],
+    },
+    questions:[{
+      id:'tsmc-q1',
+      kind:'discussion',
+      title:'交易隔離等級',
+      category:'資料庫',
+      level:'基礎',
+      prompt:'請說明 SQL 交易隔離等級與常見競態問題。',
+      code:'',
+      followup:'你會如何選擇隔離等級？',
+      hint:'比較 Read Committed 與 Serializable',
+      checks:[{label:'隔離',keywords:['Read Committed','Serializable']}],
+    }],
+  };
+
+  let callNum=0;
+  const oai=handler({},async(_url,options)=>{
+    callNum++;
+    const payload=JSON.parse(options.body);
+    if(callNum===1){
+      assert.deepEqual(payload.tools,[{type:'web_search'}]);
+      return new Response(JSON.stringify({
+        status:'completed',
+        output:[
+          {type:'web_search_call',action:{queries:['台積電 IT 面試']}},
+          {type:'message',content:[{type:'output_text',text:'## 1. 流程\n- 筆試與主管面談',annotations:[{type:'url_citation',title:'Official Careers',url:'https://careers.tsmc.com'},{type:'url_citation',title:'Bad',url:'javascript:alert(1)'}]}]},
+        ],
+        usage:{input_tokens:50,output_tokens:40,total_tokens:90},
+      }));
+    }
+    return responseData(validPack);
+  });
+  const oaiRes=await oai(new Request('http://127.0.0.1:4173/api/company-generate',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'cg-oai-1',provider:'openai',companyName:'TSMC 台積電',role:'IT 軟體工程師',notes:'Java',questionCount:3}),
+  }));
+  assert.equal(oaiRes.status,200);
+  const oaiBody=await oaiRes.json();
+  assert.equal(oaiBody.data.company.sources.length,1);
+  assert.equal(oaiBody.data.company.sources[0].url,'https://careers.tsmc.com/');
+  assert.equal(oaiBody.data.questions[0].id,'tsmc-q1');
+  assert.equal(oaiBody.meta.usage.total_tokens,120);
+
+  let gCall=0;
+  const gem=geminiHandler({},async()=>{
+    gCall++;
+    if(gCall===1){
+      return new Response(JSON.stringify({
+        candidates:[{
+          content:{parts:[{text:'## 1. 流程\n- 線上測驗與技術面'}]},
+          finishReason:'STOP',
+          groundingMetadata:{webSearchQueries:['NVIDIA interview'],groundingChunks:[{web:{title:'NVIDIA Jobs',uri:'https://www.nvidia.com/en-us/about-nvidia/careers/'}}]},
+        }],
+        usageMetadata:{promptTokenCount:30,candidatesTokenCount:20,totalTokenCount:50},
+      }));
+    }
+    return geminiResponse({...validPack,company:{...validPack.company,name:'NVIDIA',shortName:'NVIDIA',mark:'N'}});
+  });
+  const gRes=await gem(new Request('http://127.0.0.1:4173/api/company-generate',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'cg-gem-1',provider:'gemini',companyName:'NVIDIA',role:'System SW',questionCount:3}),
+  }));
+  assert.equal(gRes.status,200);
+  const gBody=await gRes.json();
+  assert.equal(gBody.data.company.name,'NVIDIA');
+  assert.equal(gBody.data.company.sources[0].url,'https://www.nvidia.com/en-us/about-nvidia/careers/');
+  assert.equal(gBody.meta.usage.total_tokens,90);
+
+  const noKeyRes=await createApiHandler()(new Request('http://127.0.0.1:4173/api/company-generate',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'cg-nokey',companyName:'TSMC',role:'SWE'}),
+  }));
+  assert.equal(noKeyRes.status,503);
+
+  let badCall=0;
+  const badKindApi=handler({},async()=>{
+    badCall++;
+    if(badCall===1){
+      return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'summary',annotations:[]}]}]}));
+    }
+    return responseData({...validPack,questions:[{...validPack.questions[0],kind:'coding'}]});
+  });
+  const badRes=await badKindApi(new Request('http://127.0.0.1:4173/api/company-generate',{
+    method:'POST',
+    headers:{'content-type':'application/json',origin:'http://127.0.0.1:4173'},
+    body:JSON.stringify({requestId:'cg-bad-kind',companyName:'TSMC',role:'SWE',questionCount:3}),
+  }));
+  assert.equal(badRes.status,502);
+});

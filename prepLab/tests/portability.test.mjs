@@ -164,3 +164,50 @@ test('selectedCompany null and companyData buckets roundtrip and validate safely
   badDate.companyData={mediatek:{interviewTargetDate:'12-28-2026'}};
   assert.throws(()=>validateState(badDate),/目標面試日期/);
 });
+
+test('customCompanies, session companyId/companyName, and per-module overrides roundtrip and validate safely',async()=>{
+  const s=fixture();
+  s.profile.companyId='google';
+  s.profile.companyName='Google';
+  s.history[0].companyId='google';
+  s.history[0].companyName='Google';
+  s.customCompanies=[{
+    id:'google',
+    name:'Google',
+    shortName:'Google',
+    mark:'G',
+    available:true,
+    isCustom:true,
+    origin:'external-llm',
+    createdAt:'2026-12-21T10:00:00.000Z',
+    tagline:'Cloud & Systems',
+    defaultRole:'SWE',
+    defaultJd:'Algorithms and Systems',
+    stages:[{step:1,title:'Phone Screen',duration:'45m',summary:'DS&A',bullets:['Graph'],tip:'Explain trade-offs',cta:{label:'Start',action:'guide-start-interview'}}],
+    checklist:[{id:'google-chk-1',group:'Prep',label:'Review trees'}],
+    sources:[{title:'Careers',sourceLabel:'官方',url:'https://careers.google.com',summary:''}],
+    quickSearchLinks:[{label:'Dcard',host:'dcard.tw',url:'https://www.dcard.tw/search?query=Google'}],
+  }];
+  s.companyData={google:{customStages:[{step:1,title:'自訂流程'}],customChecklist:[{id:'c1',group:'G',label:'L'}],customEnglishExpectation:{level:'高'}}};
+  const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+  assert.equal(parsed.state.customCompanies[0].id,'google');
+  assert.equal(parsed.state.history[0].companyId,'google');
+  assert.equal(parsed.state.history[0].companyName,'Google');
+  assert.equal(parsed.state.companyData.google.customStages[0].title,'自訂流程');
+
+  const overrideMtk=fixture();
+  overrideMtk.customCompanies=[{...s.customCompanies[0],id:'mediatek'}];
+  assert.throws(()=>validateState(overrideMtk),/不可覆寫內建公司/);
+
+  const tooMany=fixture();
+  tooMany.customCompanies=Array.from({length:13},(_,i)=>({...s.customCompanies[0],id:`co-${i}`}));
+  assert.throws(()=>validateState(tooMany),/最多 12 家/);
+
+  const badUrl=fixture();
+  badUrl.customCompanies=[{...s.customCompanies[0],sources:[{title:'XSS',url:'javascript:alert(1)'}]}];
+  assert.throws(()=>validateState(badUrl),/http 或 https/);
+
+  const secretInside=fixture();
+  secretInside.customCompanies=[{...s.customCompanies[0],apiKey:'sk-secret'}];
+  assert.throws(()=>validateState(secretInside),/API 金鑰/);
+});
