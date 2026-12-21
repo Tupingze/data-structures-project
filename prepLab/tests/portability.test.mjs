@@ -215,3 +215,14 @@ test('customCompanies, session companyId/companyName, and per-module overrides r
   simliSecret.simliApiKey='simli-secret-value';
   assert.throws(()=>validateState(simliSecret),/憑證/);
 });
+
+test('demoExactQuestions boolean setting roundtrips and rejects invalid types',async()=>{
+  const s=fixture();
+  s.demoExactQuestions=true;
+  const parsed=await parseBackup(JSON.stringify(await createBackup(s)));
+  assert.equal(parsed.state.demoExactQuestions,true);
+
+  const bad=fixture();
+  bad.demoExactQuestions='yes';
+  assert.throws(()=>validateState(bad),/Demo 鎖定出題/);
+});

@@ -71,6 +71,8 @@ export function createFeatures(h) {
     providerField.hidden=!(isAi||isLive);
     const providerLabelEl=providerField.querySelector('span');
     if(providerLabelEl) providerLabelEl.textContent=isLive?'回顧分析用 AI 供應商':'AI 模型供應商';
+    const exactBanner=$('#setup-exact-banner');
+    if(exactBanner) exactBanner.hidden=!(isAi&&Boolean(h.getState().demoExactQuestions));
     const selected=providerEl.value||'auto',resolved=resolveClientProvider(selected);
     const activeProvider=['gemini','openai'].includes(selected)?selected:resolved;
     if(modelField&&modelEl) {
@@ -430,8 +432,8 @@ export function createFeatures(h) {
     const reason = meta.fallbackReason === 'rate_limit' ? '速率／額度限制' : '上游暫時異常';
     h.toast(`原模型 ${meta.requestedModel} 遇${reason}，已自動切換為備援模型 ${meta.model} 完成本次回應。`);
   }
-  async function start(profile, seed, id) {
-    if(profile.mode!=='ai')return {questions:seed};
+  async function start(profile, seed, id, { exactQuestions = false } = {}) {
+    if(profile.mode!=='ai'||exactQuestions)return {questions:seed,meta:null};
     const result=await interviewRequest({action:'plan',provider:profile.aiProvider||'auto',model:profile.aiModel||'auto',profile,questions:seed},id);
     if(!Array.isArray(result.data?.questions)||!result.data.questions.length)throw Error('AI 未提供有效題目，請重試。');
     notifyFallback(result.meta);
@@ -453,9 +455,9 @@ export function createFeatures(h) {
         const prof=h.getState().profile;
         $('#practice-mode').value=['demo','ai','live'].includes(prof.mode)?prof.mode:'demo';
         $('#ai-provider').value=['auto','gemini','openai'].includes(prof.aiProvider)?prof.aiProvider:'auto';
-        $('#practice-mode').addEventListener('change',()=>syncSetupControls());
-        $('#ai-provider').addEventListener('change',()=>syncSetupControls());
-        $('#ai-model').addEventListener('change',()=>syncSetupControls());
+        $('#practice-mode').addEventListener('change',()=>{prof.mode=$('#practice-mode').value;h.save();syncSetupControls();});
+        $('#ai-provider').addEventListener('change',()=>{prof.aiProvider=$('#ai-provider').value;prof.aiModel='auto';h.save();syncSetupControls('auto');});
+        $('#ai-model').addEventListener('change',()=>{prof.aiModel=$('#ai-model').value;h.save();syncSetupControls();});
         syncSetupControls(prof.aiModel||'auto');
       }
     }
@@ -514,7 +516,8 @@ export function createFeatures(h) {
     const statusDetail=health
       ?`預設文字供應商：${health.defaultProvider?providerLabel(health.defaultProvider):'尚未設定'}<br>OpenAI：${o?.configured?`已設定（文字 ${E(o.textModel)} · 語音 ${E(o.realtimeModel)}）`:'尚未設定'}<br>Gemini：${g?.configured?`已設定（文字 ${E(g.textModel)} · 僅文字面試）`:'尚未設定'}`
       :'尚未連到後端';
-    h.modal('資料、AI 連線與交接',`<div class="dialog-body"><h3>${statusTitle}</h3><p>版本 2.0.0<br>${statusDetail}<br>示範模式隨時可用。AI 模式需要由管理者設定後端金鑰。</p><label class="field"><span>網站存取碼（不是 OpenAI 或 Gemini 金鑰）</span><input id="access-token" name="accessToken" type="password" autocomplete="current-password" placeholder="若管理者有設定才需填入"><small>只存於本次頁面，不會加入備份。</small></label><button class="btn small" data-action="save-access">套用存取碼</button><div class="divider"></div><h3>完整資料移轉</h3><p>包含履歷、題庫、進行中練習、所有歷史、AI 回饋、重答與保存錄音。備份含個人資料，請妥善保存。金鑰與網站存取碼不包含在內。</p><div class="toolbar"><button class="btn primary" data-action="backup-export">下載完整備份</button><button class="btn" data-action="backup-import">還原完整備份</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden><p class="feedback-note">文字最多 3 MB、錄音總量 50 MB。還原前會驗證完整性並下載目前資料的復原副本。跨裝置仍需自行移交備份檔。</p><div class="divider"></div><button class="btn danger" data-action="clear-data">清除本機資料</button></div>`,`<div class="dialog-actions"><button class="btn" data-action="close-dialog">完成</button></div>`);
+    const demoExact=Boolean(h.getState().demoExactQuestions);
+    h.modal('資料、AI 連線與交接',`<div class="dialog-body"><h3>${statusTitle}</h3><p>版本 2.0.0<br>${statusDetail}<br>示範模式隨時可用。AI 模式需要由管理者設定後端金鑰。</p><label class="field"><span>網站存取碼（不是 OpenAI 或 Gemini 金鑰）</span><input id="access-token" name="accessToken" type="password" autocomplete="current-password" placeholder="若管理者有設定才需填入"><small>只存於本次頁面，不會加入備份。</small></label><button class="btn small" data-action="save-access">套用存取碼</button><div class="divider"></div><h3>Demo 展示模式（僅鎖定出題）</h3><label class="field coding-required-toggle" style="margin-bottom:6px"><span><input type="checkbox" id="demo-exact-questions" ${demoExact?'checked':''}> 自選題目時原題直出（不經 AI 改寫）</span></label><p class="feedback-note" style="margin-top:0">僅在「AI 面試 + 自選指定題目」時跳過出題改寫，讓預備好的回答稿與程式碼 100% 對應；追問、即時語音／視訊、引文回饋與重答比較仍全部由真實 AI 執行。</p><div class="divider"></div><h3>完整資料移轉</h3><p>包含履歷、題庫、進行中練習、所有歷史、AI 回饋、重答與保存錄音。備份含個人資料，請妥善保存。金鑰與網站存取碼不包含在內。</p><div class="toolbar"><button class="btn primary" data-action="backup-export">下載完整備份</button><button class="btn" data-action="backup-import">還原完整備份</button></div><input type="file" id="backup-file" accept=".json,application/json" hidden><p class="feedback-note">文字最多 3 MB、錄音總量 50 MB。還原前會驗證完整性並下載目前資料的復原副本。跨裝置仍需自行移交備份檔。</p><div class="divider"></div><button class="btn danger" data-action="clear-data">清除本機資料</button></div>`,`<div class="dialog-actions"><button class="btn" data-action="close-dialog">完成</button></div>`);
   }
   async function exportBackup() { await disconnect();await h.stopMic();await audioWrites; const backup=await createBackup(h.getState(),await listRecordings());h.download(JSON.stringify(backup),'preplab-backup-'+new Date().toISOString().slice(0,10)+'.json','application/json');return backup; }
   async function restore(file) {
@@ -529,7 +532,7 @@ export function createFeatures(h) {
       h.setState(parsed.state);await loadAudio();h.closeDialog();h.go('dashboard');h.toast('完整備份已還原，可以繼續練習');
     });
   }
-  document.addEventListener('change',e=>{if(e.target.id==='backup-file'&&e.target.files[0])task(()=>restore(e.target.files[0]));});
+  document.addEventListener('change',e=>{if(e.target.id==='backup-file'&&e.target.files[0])task(()=>restore(e.target.files[0]));if(e.target.id==='demo-exact-questions'){h.getState().demoExactQuestions=Boolean(e.target.checked);h.save();if(location.hash==='#setup')syncSetupControls();h.toast(e.target.checked?'已開啟 Demo 鎖定出題（AI 自選題目將原題直出）':'已關閉 Demo 鎖定出題（恢復 AI 客製改寫出題）');}});
   document.addEventListener('input',e=>{
     const field=e.target.dataset?.voiceField;if(!field)return;
     const d=h.draft(),q=h.question();if(!d||!q)return;

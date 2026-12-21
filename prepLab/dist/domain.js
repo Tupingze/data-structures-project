@@ -1091,3 +1091,7 @@ export function parseLiveTranscriptPack(rawText, questions = []) {
     entries,
   };
 }
+
+export function shouldUseExactQuestions({ mode, questionSource, demoExactQuestions } = {}) {
+  return mode === 'ai' && questionSource === 'custom' && Boolean(demoExactQuestions);
+}

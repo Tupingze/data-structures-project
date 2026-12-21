@@ -6,7 +6,7 @@ import {
   latestExecutionForLanguage, feedbackExecutionNote, formatAiErrorMessage, deriveVoiceStage,
   LIVE_EXPORT_TRIGGER_TEXT, buildLiveInterviewPrompt, parseLiveTranscriptPack,
   computeCrossSessionStats, buildCrossSessionFocusPrompt,
-  sanitizePinnedIds, movePinnedId, computeDaysUntil, computePrepJourney,
+  sanitizePinnedIds, movePinnedId, computeDaysUntil, computePrepJourney, shouldUseExactQuestions,
 } from '../dist/domain.js';
 import {
   COMPANIES, getAllCompanies, getCompanyById, getSelectedCompanyOrNull, getAvailableCompanies, getEffectiveCompany,
@@ -709,4 +709,13 @@ test('validateCompanyInput and findDuplicateCompany block garbage and duplicate 
   assert.equal(findDuplicateCompany('MediaTek', available)?.id, 'mediatek');
   assert.equal(findDuplicateCompany('acme labs', available)?.name, 'Acme Labs');
   assert.equal(findDuplicateCompany('NVIDIA', available), null);
+});
+
+test('shouldUseExactQuestions gates verbatim AI question mode strictly on settings toggle + custom + ai', () => {
+  assert.equal(shouldUseExactQuestions({ mode: 'ai', questionSource: 'custom', demoExactQuestions: true }), true);
+  assert.equal(shouldUseExactQuestions({ mode: 'ai', questionSource: 'custom', demoExactQuestions: false }), false);
+  assert.equal(shouldUseExactQuestions({ mode: 'ai', questionSource: 'auto', demoExactQuestions: true }), false);
+  assert.equal(shouldUseExactQuestions({ mode: 'demo', questionSource: 'custom', demoExactQuestions: true }), false);
+  assert.equal(shouldUseExactQuestions({ mode: 'live', questionSource: 'custom', demoExactQuestions: true }), false);
+  assert.equal(shouldUseExactQuestions({}), false);
 });

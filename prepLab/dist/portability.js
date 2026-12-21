@@ -260,6 +260,9 @@ export function validateState(state) {
   if (state.selectedCompany !== undefined && state.selectedCompany !== null) {
     identifier(state.selectedCompany, '目標公司');
   }
+  if (state.demoExactQuestions !== undefined && typeof state.demoExactQuestions !== 'boolean') {
+    fail('Demo 鎖定出題設定格式不正確。');
+  }
   if (state.customCompanies !== undefined) {
     if (!Array.isArray(state.customCompanies) || state.customCompanies.length > 12) fail('自訂公司最多 12 家。');
     const customIds = new Set();
