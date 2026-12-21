@@ -23,7 +23,7 @@ let companyTab='process';
 let companySearchFilter='';
 let historyScope='all';
 let pendingCompanyDraft=null;
-let addCompanyCtx={tab:'ai',presetId:'',name:'',role:'',notes:'',questionCount:5,shortName:'',jd:''};
+let addCompanyCtx={tab:'ai',presetId:'',name:'',role:'',notes:'',questionCount:5,shortName:'',jd:'',aiProvider:'auto',aiModel:'auto'};
 let activeModulePromptKey='research';
 let guideQueryDraft={};
 let englishQueryDraft={};
@@ -116,24 +116,42 @@ function companiesView(){
  <div class="company-portfolio-grid" id="company-portfolio-grid">${companyCardsHTML(companySearchFilter)}</div>
  <div class="note">所有準備進度、行前清單、連網面經、自選題目、練習場次與目標日期都會依公司獨立保存；取消、切換或刪除公司不會影響其他公司與既有歷史紀錄。</div>`;
 }
+function buildAddCompanyModelOptions(provider='auto',currentModel='auto'){
+ const cat=features.getModelCatalog?.();
+ const health=features.getHealth?.();
+ const resolved=['gemini','openai'].includes(provider)?provider:(cat?.resolveProvider?.(provider)||health?.defaultProvider||null);
+ if(!resolved)return `<option value="auto" selected>跟隨系統預設</option>`;
+ const pInfo=health?.providers?.[resolved];
+ const list=cat?.modelsFor?.(resolved)||[];
+ const defModel=pInfo?.textModel||list[0]||'';
+ const labels=cat?.modelLabels||{};
+ const selected=list.includes(currentModel)?currentModel:'auto';
+ return `<option value="auto" ${selected==='auto'?'selected':''}>跟隨系統預設（${esc(defModel)}）</option>`+list.map(m=>`<option value="${esc(m)}" ${selected===m?'selected':''}>${esc(labels[m]||m)}</option>`).join('');
+}
 function openAddCompanyModal(opts={}){
  if('tab' in opts)addCompanyCtx.tab=opts.tab;
  if('presetId' in opts)addCompanyCtx.presetId=opts.presetId||'';
  if('name' in opts)addCompanyCtx.name=opts.name||'';
  if('role' in opts)addCompanyCtx.role=opts.role||'';
  if('notes' in opts)addCompanyCtx.notes=opts.notes||'';
+ if('aiProvider' in opts)addCompanyCtx.aiProvider=opts.aiProvider||'auto';
+ if('aiModel' in opts)addCompanyCtx.aiModel=opts.aiModel||'auto';
  const tab=['ai','external','manual'].includes(addCompanyCtx.tab)?addCompanyCtx.tab:'ai';
  const health=features.getHealth?.();
  const aiReady=!health||Boolean(health.configured);
- const defProv=features.getDefaultProvider?.();
- const provText=defProv==='gemini'?'Gemini（Google Search）':defProv==='openai'?'OpenAI（Web Search）':'後端 .env 已設定的供應商';
+ const cat=features.getModelCatalog?.();
+ const defProv=health?.defaultProvider||features.getDefaultProvider?.();
+ const defProvLabel=cat?.providerLabel?.(defProv)||'後端預設';
+ const pGem=health?.providers?.gemini,pOai=health?.providers?.openai;
+ const selProv=['auto','gemini','openai'].includes(addCompanyCtx.aiProvider)?addCompanyCtx.aiProvider:'auto';
  const tabsHTML=`<div class="modal-tabs" role="tablist" aria-label="建立公司方式"><button type="button" role="tab" aria-selected="${tab==='ai'}" class="modal-tab${tab==='ai'?' is-active':''}" data-action="add-company-tab" data-tab="ai">AI 一鍵生成</button><button type="button" role="tab" aria-selected="${tab==='external'}" class="modal-tab${tab==='external'?' is-active':''}" data-action="add-company-tab" data-tab="external">外部 LLM 貼回匯入</button><button type="button" role="tab" aria-selected="${tab==='manual'}" class="modal-tab${tab==='manual'?' is-active':''}" data-action="add-company-tab" data-tab="manual">手動建立</button></div>`;
  let body='';
  let actions='';
  if(tab==='ai'){
-  const warn=!aiReady?`<div class="note" style="margin:0 0 14px">後端 <code>.env</code> 尚未設定 OpenAI 或 Gemini API 金鑰（前端不保存金鑰）。你可以直接切換到 <b>外部 LLM 貼回匯入</b> 或 <b>手動建立</b>。</div>`:`<div class="note" style="margin:0 0 14px">將使用後端 <code>.env</code> 設定的 <b>${esc(provText)}</b>：先連網搜尋公開資訊與真實網址，再生成 4 步流程、行前清單與專屬問答／程式閱讀題（不會硬生易出錯的三語言程式題）。</div>`;
-  body=`<form id="add-company-ai-form">${tabsHTML}${warn}<label class="field"><span>公司名稱</span><input id="ac-name" name="companyName" required maxlength="120" value="${esc(addCompanyCtx.name)}" placeholder="例如：TSMC 台積電、Google、瑞昱"></label><div class="form-pair"><label class="field"><span>目標職務</span><input id="ac-role" name="role" required maxlength="200" value="${esc(addCompanyCtx.role||'軟體工程師')}" placeholder="例如：IT 軟體工程師／後端工程師"></label><label class="field"><span>專屬題目數量</span><select name="questionCount">${[3,4,5,6].map(n=>`<option value="${n}" ${addCompanyCtx.questionCount===n?'selected':''}>${n} 題（問答／程式閱讀）</option>`).join('')}</select></label></div><label class="field"><span>補充部門或技術方向 <span class="optional">選填</span></span><textarea id="ac-notes" name="notes" rows="2" maxlength="1000" placeholder="例如：智慧製造、Java/Spring、強調分散式系統或 OS">${esc(addCompanyCtx.notes)}</textarea></label></form>`;
-  actions=`<div class="dialog-actions">${!aiReady?`<button type="button" class="btn soft" data-action="add-company-tab" data-tab="external">改用外部 LLM 匯入</button>`:''}<button type="button" class="btn" data-action="close-dialog">取消</button><button type="submit" form="add-company-ai-form" class="btn primary" ${!aiReady?'disabled':''}>開始查證並生成 ${icon('arrow')}</button></div>`;
+  const warn=!aiReady?`<div class="note" style="margin:0 0 12px">後端 <code>.env</code> 尚未設定 OpenAI 或 Gemini API 金鑰（前端不保存金鑰）。你可以直接切換到 <b>外部 LLM 貼回匯入</b> 或 <b>手動建立</b>。</div>`:`<div class="note" style="margin:0 0 12px">使用後端 <code>.env</code> 金鑰兩段式查證：先連網搜尋公開資料與真實網址，再組裝流程、清單與問答／程式閱讀題（不會硬生三語言程式題）。</div>`;
+  const provOpts=`<option value="auto" ${selProv==='auto'?'selected':''}>${esc(defProv?`自動選擇（目前預設：${defProvLabel}）`:'自動選擇（依後端設定）')}</option><option value="gemini" ${selProv==='gemini'?'selected':''}>${esc(pGem?`Google Gemini（${pGem.configured?'已設定':'未設定'} · ${pGem.textModel}）`:'Google Gemini')}</option><option value="openai" ${selProv==='openai'?'selected':''}>${esc(pOai?`OpenAI（${pOai.configured?'已設定':'未設定'} · ${pOai.textModel}）`:'OpenAI')}</option>`;
+  body=`<form id="add-company-ai-form">${tabsHTML}${warn}<div class="form-pair"><label class="field"><span>AI 供應商</span><select id="ac-provider" name="aiProvider">${provOpts}</select></label><label class="field"><span>模型</span><select id="ac-model" name="aiModel">${buildAddCompanyModelOptions(selProv,addCompanyCtx.aiModel)}</select></label></div><label class="field"><span>公司名稱</span><input id="ac-name" name="companyName" required maxlength="120" value="${esc(addCompanyCtx.name)}" placeholder="例如：TSMC 台積電、Google、瑞昱"></label><div class="form-pair"><label class="field"><span>目標職務</span><input id="ac-role" name="role" required maxlength="200" value="${esc(addCompanyCtx.role||'軟體工程師')}" placeholder="例如：IT 軟體工程師／後端工程師"></label><label class="field"><span>專屬題目數量</span><select name="questionCount">${[3,4,5,6].map(n=>`<option value="${n}" ${addCompanyCtx.questionCount===n?'selected':''}>${n} 題（問答／程式閱讀）</option>`).join('')}</select></label></div><label class="field"><span>補充部門或技術方向 <span class="optional">選填</span></span><textarea id="ac-notes" name="notes" rows="2" maxlength="1000" placeholder="例如：智慧製造、Java/Spring、強調分散式系統或 OS">${esc(addCompanyCtx.notes)}</textarea></label><div id="ac-progress" class="ai-gen-progress" role="status" aria-live="polite" hidden><span class="ai-spinner" aria-hidden="true"></span><div><b id="ac-progress-title">第 1／2 階段：連網搜尋公開資料與來源網址（0s）…</b><small id="ac-progress-detail">兩段式作業：先搜尋公開資訊，再組裝流程、清單與專屬題目，約需 15–45 秒，請勿關閉視窗。</small></div></div></form>`;
+  actions=`<div class="dialog-actions">${!aiReady?`<button type="button" class="btn soft" data-action="add-company-tab" data-tab="external">改用外部 LLM 匯入</button>`:''}<button type="button" class="btn" data-action="close-dialog">取消</button><button type="submit" id="ac-submit-btn" form="add-company-ai-form" class="btn primary" ${!aiReady?'disabled':''}>開始查證並生成 ${icon('arrow')}</button></div>`;
  }else if(tab==='external'){
   const promptText=buildCompanyPackPrompt({companyName:addCompanyCtx.name||'目標公司',role:addCompanyCtx.role||'軟體工程師',notes:addCompanyCtx.notes||'',questionCount:5});
   body=`<div>${tabsHTML}<p class="feedback-note" style="margin:0 0 12px">免 API 金鑰：填入公司與職務後複製指令給 ChatGPT／Gemini／Claude，再將回傳的 JSON 貼回下方預覽匯入。</p><div class="form-pair"><label class="field"><span>公司名稱</span><input id="ac-ext-name" maxlength="120" value="${esc(addCompanyCtx.name)}" placeholder="例如：TSMC 台積電"></label><label class="field"><span>目標職務</span><input id="ac-ext-role" maxlength="200" value="${esc(addCompanyCtx.role||'軟體工程師')}" placeholder="例如：後端工程師"></label></div><label class="field"><span>補充方向 <span class="optional">選填</span></span><input id="ac-ext-notes" maxlength="1000" value="${esc(addCompanyCtx.notes)}" placeholder="例如：雲端、C++、嵌入式"></label><div class="toolbar" style="margin-bottom:10px"><button type="button" class="btn small soft" data-action="copy-company-pack-prompt">複製整包生成指令</button></div><details class="live-prompt-preview" style="margin-bottom:12px"><summary>預覽完整指令內容</summary><pre class="live-prompt-box" id="external-pack-preview">${esc(promptText)}</pre></details><label class="field"><span>貼回外部 LLM 產出的 JSON</span><textarea id="external-company-json" rows="6" spellcheck="false" style="font-family:var(--mono)" placeholder='貼上含 "company" 與 "questions" 的 JSON（有 \`\`\`json 圍欄也可以）'></textarea></label></div>`;
@@ -573,7 +591,7 @@ function render(){
  features.afterRender();
 }
 window.addEventListener('hashchange',()=>{if(location.hash!=='#room'){stopMic();roomInputMode=null;roomDraft={text:'',followupText:''};}hintOpen=false;composerOpen=null;editingField=null;glossaryFilter='';render();window.scrollTo(0,0);$('#main').focus({preventScroll:true});});
-document.addEventListener('change',e=>{if(e.target.id==='target-interview-date'){setCompanyTargetDate(e.target.value||'');save();render();return;}if(e.target.matches('[data-guide-check]')){const company=selectedCompany(),cid=company.id,bucket=ensureCompanyBucket(state,cid);bucket.checklist[e.target.dataset.guideCheck]=e.target.checked;state.guideChecklist??={};state.guideChecklist[cid]={...bucket.checklist};save();e.target.closest('.guide-check-item')?.classList.toggle('is-done',e.target.checked);const p=computeChecklistProgress(company,bucket.checklist);const label=$('#guide-check-label'),bar=$('#guide-check-bar');if(label)label.textContent=`已完成 ${p.done} / ${p.total}（${p.percent}%）`;if(bar)bar.style.width=`${p.percent}%`;const tab=document.querySelector('.company-tab[href="#company/checklist"]');if(tab)tab.textContent=`行前清單 (${p.done}/${p.total})`;return;}if(e.target.matches('#question-form select[name="kind"]')){const form=e.target.closest('form'),isCoding=e.target.value==='coding';form?.querySelector('.coding-only-fields')?.toggleAttribute('hidden',!isCoding);form?.querySelector('.non-coding-code-field')?.toggleAttribute('hidden',isCoding);return;}if(e.target.matches('[data-question-filter]')){questionView[e.target.dataset.questionFilter]=e.target.value;const poolCount=state.questions.filter(q=>questionMatchesCompany(q,selectedCompany().id,'all')).length;$('#question-list').innerHTML=questionRows();$('#question-count').textContent=`${visibleQuestions().length} / ${poolCount} 題`;return;}if(e.target.id==='code-language'&&current()&&question()?.kind==='coding'){captureCodeChange();const d=draft();d.codes[d.language]=d.code;d.language=e.target.value;d.code=d.codes[d.language]||question().starterCode?.[d.language]||starterForLanguage(question(),d.language);d.codes[d.language]=d.code;save();render();}});
+document.addEventListener('change',e=>{if(e.target.id==='ac-provider'){addCompanyCtx.aiProvider=e.target.value||'auto';addCompanyCtx.aiModel='auto';const modelSel=$('#ac-model');if(modelSel)modelSel.innerHTML=buildAddCompanyModelOptions(addCompanyCtx.aiProvider,'auto');return;}if(e.target.id==='ac-model'){addCompanyCtx.aiModel=e.target.value||'auto';return;}if(e.target.id==='target-interview-date'){setCompanyTargetDate(e.target.value||'');save();render();return;}if(e.target.matches('[data-guide-check]')){const company=selectedCompany(),cid=company.id,bucket=ensureCompanyBucket(state,cid);bucket.checklist[e.target.dataset.guideCheck]=e.target.checked;state.guideChecklist??={};state.guideChecklist[cid]={...bucket.checklist};save();e.target.closest('.guide-check-item')?.classList.toggle('is-done',e.target.checked);const p=computeChecklistProgress(company,bucket.checklist);const label=$('#guide-check-label'),bar=$('#guide-check-bar');if(label)label.textContent=`已完成 ${p.done} / ${p.total}（${p.percent}%）`;if(bar)bar.style.width=`${p.percent}%`;const tab=document.querySelector('.company-tab[href="#company/checklist"]');if(tab)tab.textContent=`行前清單 (${p.done}/${p.total})`;return;}if(e.target.matches('#question-form select[name="kind"]')){const form=e.target.closest('form'),isCoding=e.target.value==='coding';form?.querySelector('.coding-only-fields')?.toggleAttribute('hidden',!isCoding);form?.querySelector('.non-coding-code-field')?.toggleAttribute('hidden',isCoding);return;}if(e.target.matches('[data-question-filter]')){questionView[e.target.dataset.questionFilter]=e.target.value;const poolCount=state.questions.filter(q=>questionMatchesCompany(q,selectedCompany().id,'all')).length;$('#question-list').innerHTML=questionRows();$('#question-count').textContent=`${visibleQuestions().length} / ${poolCount} 題`;return;}if(e.target.id==='code-language'&&current()&&question()?.kind==='coding'){captureCodeChange();const d=draft();d.codes[d.language]=d.code;d.language=e.target.value;d.code=d.codes[d.language]||question().starterCode?.[d.language]||starterForLanguage(question(),d.language);d.codes[d.language]=d.code;save();render();}});
 function paintReplayFrame(key,idx){
  const data=replayCache.get(key);if(!data)return;
  const clamped=Math.max(0,Math.min(data.versions.length-1,Number(idx)||0));
@@ -642,6 +660,8 @@ document.addEventListener('click',async e=>{if(e.target.closest('.skip')){e.prev
    notes:'',
    shortName:'',
    jd:'',
+   aiProvider:state.profile?.aiProvider||'auto',
+   aiModel:state.profile?.aiModel||'auto',
   });
   return;
  }
@@ -910,10 +930,36 @@ document.addEventListener('submit',async e=>{
   e.preventDefault();
   const f=new FormData(e.target);
   const companyName=String(f.get('companyName')||'').trim(),role=String(f.get('role')||'').trim(),notes=String(f.get('notes')||'').trim(),questionCount=Number(f.get('questionCount'))||5;
+  const provider=String(f.get('aiProvider')||'auto'),model=String(f.get('aiModel')||'auto');
   if(!companyName||!role){toast('請填寫公司名稱與目標職務');return;}
-  addCompanyCtx={...addCompanyCtx,name:companyName,role,notes,questionCount};
-  const submitBtn=e.target.querySelector('button[type="submit"]');
-  const res=await features.generateCompany({companyName,role,notes,questionCount,button:submitBtn});
+  addCompanyCtx={...addCompanyCtx,name:companyName,role,notes,questionCount,aiProvider:provider,aiModel:model};
+  const submitBtn=$('#ac-submit-btn');
+  const progressBox=$('#ac-progress');
+  const progressTitle=$('#ac-progress-title');
+  const controls=[...e.target.querySelectorAll('input,select,textarea'),...dialog.querySelectorAll('.modal-tab')];
+  controls.forEach(el=>{el.disabled=true;});
+  let elapsedSec=0;
+  let progressTimer=null;
+  if(progressBox){
+   progressBox.hidden=false;
+   progressBox.scrollIntoView({behavior:'smooth',block:'nearest'});
+   const paintProgress=()=>{
+    if(!progressTitle)return;
+    progressTitle.textContent=elapsedSec<12
+     ? `第 1／2 階段：連網搜尋公開資料與來源網址（${elapsedSec}s）…`
+     : `第 2／2 階段：組裝公司工作區與專屬題目（${elapsedSec}s）…`;
+   };
+   paintProgress();
+   progressTimer=setInterval(()=>{elapsedSec++;paintProgress();},1000);
+  }
+  let res=null;
+  try{
+   res=await features.generateCompany({companyName,role,notes,questionCount,provider,model,button:submitBtn});
+  }finally{
+   if(progressTimer)clearInterval(progressTimer);
+   if(progressBox&&progressBox.isConnected)progressBox.hidden=true;
+   controls.forEach(el=>{if(el.isConnected)el.disabled=false;});
+  }
   if(!res?.data?.company)return;
   const existingIds=getAvailableCompanies(state.customCompanies).map(c=>c.id);
   const company=normalizeCustomCompany(res.data.company,{existingIds,preferredId:addCompanyCtx.presetId,origin:'ai',groundedSources:res.data.company.sources||[]});

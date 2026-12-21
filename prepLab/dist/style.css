@@ -587,3 +587,14 @@ body:not(.no-company-selected) [data-unselected-only]{display:none!important}
 @media(max-width:640px){
   .modal-tabs{grid-template-columns:1fr}
 }
+
+/* AI Company Generation Inline Progress Banner */
+#add-company-ai-form .field{margin-bottom:13px}
+#add-company-ai-form .field textarea{min-height:68px}
+.ai-gen-progress{display:flex;align-items:flex-start;gap:12px;margin-top:12px;padding:12px 14px;border:1px solid #9bcab3;border-radius:9px;background:#eef7f2;color:#123f30}
+.ai-gen-progress[hidden]{display:none}
+.ai-gen-progress b{display:block;font-size:13px;line-height:1.4}
+.ai-gen-progress small{display:block;font-size:11.5px;color:#3d5c4f;margin-top:2px;line-height:1.5}
+.ai-spinner{width:18px;height:18px;margin-top:2px;flex:0 0 18px;border:2.5px solid #c3dfd0;border-top-color:var(--green);border-radius:50%;animation:preplab-spin .75s linear infinite}
+@keyframes preplab-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ai-spinner{animation:none}}

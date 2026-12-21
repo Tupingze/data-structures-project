@@ -666,6 +666,7 @@ export function createFeatures(h) {
     afterRender,start,task,ready,disconnect,runGuideResearch,generateCompany,requestAutoFollowup,
     getHealth:()=>health,
     getDefaultProvider:()=>reportProvider({profile:h.getState().profile}),
+    getModelCatalog:()=>({modelLabels:MODEL_LABELS,modelsFor,resolveProvider:resolveClientProvider,providerLabel}),
     paintVoiceTimer,paintStream,paintStreamFeed,saveAudio,loadAudio,
     deleteSessionRecordings,clearRecordings,waitAudio:()=>audioWrites,
     isBusy:()=>busy||!!voice?.busy,
