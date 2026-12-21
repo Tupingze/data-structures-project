@@ -69,6 +69,8 @@ export function createFeatures(h) {
     if(opts[2]) opts[2].textContent=pOpenAI?`OpenAI（${pOpenAI.configured?'已設定':'尚未設定'} · 預設 ${pOpenAI.textModel}）`:'OpenAI（GPT 文字＋即時語音）';
     const mode=modeEl.value||'demo',isAi=mode==='ai',isLive=mode==='live';
     providerField.hidden=!(isAi||isLive);
+    const providerLabelEl=providerField.querySelector('span');
+    if(providerLabelEl) providerLabelEl.textContent=isLive?'回顧分析用 AI 供應商':'AI 模型供應商';
     const selected=providerEl.value||'auto',resolved=resolveClientProvider(selected);
     const activeProvider=['gemini','openai'].includes(selected)?selected:resolved;
     if(modelField&&modelEl) {
