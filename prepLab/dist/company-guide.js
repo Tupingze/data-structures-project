@@ -993,8 +993,10 @@ export function getCompanyLabel(companyId, customCompanies = []) {
 
 export function questionMatchesCompany(question, companyId, scope = 'all') {
   const qCompany = question?.companyId || 'common';
+  if (scope === 'every') return true;
   if (scope === 'company') return qCompany === companyId;
   if (scope === 'common') return qCompany === 'common';
+  if (scope === 'other') return qCompany !== 'common' && qCompany !== companyId;
   return qCompany === 'common' || qCompany === companyId;
 }
 

@@ -426,6 +426,11 @@ test('company guide data, checklist progress, and URL sanitizer stay safe and ac
   assert.equal(questionMatchesCompany({ companyId: 'common' }, 'mediatek', 'company'), false);
   assert.equal(questionMatchesCompany({ companyId: 'common' }, 'mediatek', 'common'), true);
   assert.equal(questionMatchesCompany({ companyId: 'mediatek' }, 'tsmc', 'all'), false);
+  assert.equal(questionMatchesCompany({ companyId: 'mediatek' }, 'tsmc', 'every'), true);
+  assert.equal(questionMatchesCompany({ companyId: 'common' }, 'tsmc', 'every'), true);
+  assert.equal(questionMatchesCompany({ companyId: 'mediatek' }, 'tsmc', 'other'), true);
+  assert.equal(questionMatchesCompany({ companyId: 'tsmc' }, 'tsmc', 'other'), false);
+  assert.equal(questionMatchesCompany({ companyId: 'common' }, 'tsmc', 'other'), false);
   assert.equal(questionMatchesCompany({}, 'mediatek', 'all'), true);
   assert.ok(QUESTION_BANK.some((q) => q.id === 'coding-ring-buffer' && q.companyId === 'mediatek'));
   assert.ok(QUESTION_BANK.some((q) => q.id === 'coding-two-sum' && q.companyId === 'common'));

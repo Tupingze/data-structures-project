@@ -17,7 +17,10 @@
 .run-input-field{display:block;margin:14px 0;color:#d7e5d9}.run-input-field>span{display:block;margin-bottom:6px}.run-input-field small{margin-left:6px;color:#b9cbbd}.run-input-field textarea{width:100%;resize:vertical;border:1px solid #496455;border-radius:7px;background:#172d27;color:#e3f1e6;padding:10px;font:12px/1.6 var(--mono)}.run-toolbar{display:flex;gap:10px;margin:10px 0 14px}.run-toolbar .btn{flex:1}.coding-editor-panel>#code-runner-status{display:block;color:#b9cbbd;margin:4px 0 10px}.coding-editor-panel #code-results{margin:14px 0}
 /* Stitch Option A — Status-Accented Verdict Cards for Coding Execution Results */
 .tag.matched{background:#e7f4eb;color:#155d48;border-color:#c3e0cc}
+.tag.other-company{background:#fdf6e9;color:#8a5612;border-color:#ecd6b3}
 .tag.failed{background:#ffedea;color:#ba1a1a;border-color:#f2c9c4}
+.setup-picker-scopes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.setup-picker-scopes .question-filter-button{min-height:30px;padding:4px 10px;font-size:11.5px}
 .execution-results{display:grid;gap:10px}
 .exec-verdict-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:10px;background:#003829;border:1px solid #155d48}
 .exec-verdict-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
